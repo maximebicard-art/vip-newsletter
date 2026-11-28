@@ -10,6 +10,13 @@ official link — fashion weeks point to their official calendar/schedule
 page, award shows to their nominees page — so every event in the
 newsletter is clickable even when the live source (TVmaze, semi-static
 list) provides no URL.
+v4.0.6: Event sourcing fixed after the 2026-11-28 issue showed a phantom
+"Dec 01 New York Fashion Week". Two compounded bugs: (1) the CFDA-page
+scraper matched a "December 1" date sitting near NYFW keywords, and (2)
+live scraping ran BEFORE the semi-static calendar, so _add()'s name-based
+dedup let the phantom date suppress the real one (Feb 11). Now the
+semi-static calendar (maintained official dates) is added first, and
+scraped fashion-week dates are validated against official month windows.
 """
 import os
 import re
@@ -66,6 +73,20 @@ _EVENT_RESOURCES = {
     "british fashion awards":     "https://www.britishfashionawards.com/",
     # --- Galas (no nominees — official event page) ---
     "lacma art+film gala":        "https://www.lacma.org/ArtPlusFilmGala",
+}
+
+# v4.0.6: official month windows per fashion week. Live scraping of
+# organizer pages only accepts dates inside these months. Fashion weeks
+# don't happen in December — the 2026-11-28 run matched "December 1" near
+# NYFW keywords on the CFDA calendar and rendered a phantom Dec 01 NYFW.
+_FASHION_WEEK_MONTH_WINDOWS = {
+    "Milan Men's Fashion Week": {1, 6},
+    "Paris Men's Fashion Week": {1, 6},
+    "Paris Haute Couture Week": {1, 7},
+    "Paris Fashion Week": {2, 3, 6, 9, 10},
+    "London Fashion Week": {2, 9},
+    "New York Fashion Week": {2, 9},
+    "Copenhagen Fashion Week": {2, 8},
 }
 
 
@@ -322,6 +343,14 @@ class EventsFetcher:
 
     def fetch_all(self):
         events = []
+        # v4.0.6: semi-static calendar FIRST. It carries the maintained
+        # official dates, and _add() dedups by normalized name — so a
+        # phantom date scraped later can no longer suppress the real one
+        # (2026-11-28: scraped "Dec 01" NYFW hid the real Feb 11 date).
+        semi = self._fetch_semi_static()
+        print(f"   📌 Semi-static annual events: {len(semi)}")
+        events.extend(semi)
+
         award = self._fetch_award_shows()
         print(f"   🏆 TVmaze award shows: {len(award)}")
         events.extend(award)
@@ -333,10 +362,6 @@ class EventsFetcher:
         festivals = self._fetch_film_festivals_wiki()
         print(f"   🎥 Film festivals (Wikipedia): {len(festivals)}")
         events.extend(festivals)
-
-        semi = self._fetch_semi_static()
-        print(f"   📌 Semi-static annual events: {len(semi)}")
-        events.extend(semi)
 
         if self.tmdb_api_key:
             premieres = self._fetch_tmdb_premieres()
@@ -482,7 +507,16 @@ class EventsFetcher:
                     pos += len(keyword)
                     hit += 1
 
+            # v4.0.6: only accept dates inside the official month window
+            # for this fashion week. Organizer pages contain many unrelated
+            # dates near the keywords (a Dec 1 date sat near "nyfw" on the
+            # CFDA page) — outside Feb/Sep (etc.) a date is noise by
+            # definition. Names already added by the semi-static calendar
+            # are skipped by _add()'s dedup regardless.
+            allowed = _FASHION_WEEK_MONTH_WINDOWS.get(src["name"])
             for dt in sorted(dates_found):
+                if allowed and dt.month not in allowed:
+                    continue
                 self._add(events, dt, src["name"], src["source"], url)
                 break
 
