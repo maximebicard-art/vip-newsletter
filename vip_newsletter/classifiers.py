@@ -10,6 +10,9 @@ lone first name no longer renders as a "brand".
 v4.0.3: strip_html is applied to titles/summaries at format time, so feeds
 that ship raw markup (Drapers) no longer leak literal <p>/<a> tags into the
 email — including for legacy cached entries.
+v4.0.6: mass-market blocklist for ambassadors & partnerships — Stratégies/
+La Réclame cover mainstream campaigns (Burger King x Didier Deschamps, Nov 28
+issue) that must never reach the prestige sections, Gemini outage or not.
 """
 import re
 from .config import (
@@ -20,6 +23,19 @@ from .config import (
     _clean_gn_summary, escape_rss, strip_html,
 )
 from .dedup import is_near_duplicate, _dedup_text
+
+
+# v4.0.6: mass-market / QSR / value-retail blocklist. Applied ONLY to
+# ambassadors & partnerships (the prestige sections) — industryNews keeps
+# covering mass retail via Drapers etc. This is a hard gate that holds even
+# when Gemini is down and the deterministic fallback picks the pool.
+MASS_MARKET_BLOCKLIST = (
+    "burger king", "mcdonald", "kfc", "taco bell", "wendy's", "subway",
+    "pizza hut", "domino's", "five guys", "lidl", "aldi", "primark",
+    "shein", "temu", "action", "gifi", "carrefour", "auchan",
+    "intermarché", "intermarche", "netto", "leader price", "cora",
+    "leclerc", "système u", "systeme u", "sports direct", "cdiscount",
+)
 
 
 def _passes_classifier(text_lower, classifier):
@@ -210,6 +226,14 @@ def categorize_content(raw_items):
                 break
             for src_def in RSS_SOURCES.get(feed_key, []):
                 if src_def["source"] == source:
+                    # v4.0.6: mass-market blocklist for the prestige
+                    # sections. Stratégies/La Réclame cover mainstream
+                    # campaigns that must never reach ambassadors/
+                    # partnerships — Gemini used to filter them, but any
+                    # outage or fallback let them straight through.
+                    if target_cat in ("ambassadors", "partnerships") and \
+                            any(p in text_lower for p in MASS_MARKET_BLOCKLIST):
+                        break
                     # v4.0.2 FIX: CLASSIFIERS has no "industryNews" key, so
                     # _passes_classifier(text, {}) always returned False and
                     # the Industry News section was permanently empty. The

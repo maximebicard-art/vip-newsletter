@@ -7,6 +7,11 @@ newsletter's MAX_ITEMS[category]) instead of a hardcoded 10.
 v4.0.4: transient Gemini errors (429/503 "high demand") are retried with
 exponential backoff instead of degrading every category to an unranked
 first-N fallback in a single burst of 503s.
+v4.0.6: request timeout 30s → 60s (read timeouts were exhausting retries
+before backoff could help), and the failure fallback is now a deterministic
+quality score instead of raw feed order — the 2026-11-28 cold-cache run
+shipped Burger King x Deschamps in Brand Partnerships straight from the
+first-N fallback.
 """
 import os
 import re
@@ -22,6 +27,32 @@ _RETRIABLE_STATUS = {429, 500, 502, 503, 504}
 _MAX_ATTEMPTS = 4
 _BASE_BACKOFF_S = 5
 _MAX_BACKOFF_S = 45
+
+
+def _deterministic_fallback(items, category, max_items):
+    """v4.0.6: last-resort selection when Gemini is down. The old fallback
+    returned original_items[:max_items] — raw feed order — which is how QSR
+    campaigns and casting noise leaked into the newsletter whenever Gemini
+    failed. Scores per category; sorted() is stable, so ties keep feed order
+    and behavior is reproducible run-to-run."""
+    def _score(it):
+        s = 0.0
+        src = (it.get("source") or "").lower()
+        s += {"gn ambassadors": 6, "gn campaigns": 5, "wwd": 3,
+              "wwd beauty": 3, "bof": 3, "vogue": 3}.get(src, 0)
+        if category == "ambassadors":
+            s += {"explicit": 4, "campaign": 2}.get(it.get("confidence", ""), 0)
+        if category in ("partnerships", "industryNews"):
+            s += it.get("prestige", 0)
+        text = (it.get("headline") or it.get("title") or "").lower()
+        if any(k in text for k in ("lvmh", "kering", "chanel", "dior",
+                                   "hermès", "hermes", "prada", "gucci",
+                                   "cartier", "tiffany")):
+            s += 3
+        return s
+
+    print(f"      ↳ deterministic fallback for {category}")
+    return sorted(items, key=_score, reverse=True)[:max_items]
 
 
 class GeminiRanker:
@@ -164,7 +195,7 @@ Do not include any explanation or commentary."""
             resp = requests.post(
                 f"{ranker.base}/{ranker.model}:generateContent?key={ranker.api_key}",
                 json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=30,
+                timeout=60,
             )
         except requests.RequestException as e:
             # Network-level failure (DNS, timeout, reset) — also retriable.
@@ -174,7 +205,7 @@ Do not include any explanation or commentary."""
                 time.sleep(delay)
                 continue
             print(f"      ⚠️ Gemini ranking error for {category}: {e}")
-            return original_items[:max_items]
+            return _deterministic_fallback(original_items, category, max_items)
 
         if resp.status_code == 200:
             break
@@ -187,18 +218,18 @@ Do not include any explanation or commentary."""
             time.sleep(delay)
         else:
             print(f"      ⚠️ Gemini API error {resp.status_code}: {resp.text[:200]}")
-            return original_items[:max_items]
+            return _deterministic_fallback(original_items, category, max_items)
     else:
         # Loop exhausted without a 200 (only reachable if the last response
         # was retriable but we were out of attempts — the in-loop branch
         # already returned for that case, so this is a safety net).
-        return original_items[:max_items]
+        return _deterministic_fallback(original_items, category, max_items)
 
     try:
         text = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
     except (ValueError, IndexError, KeyError, AttributeError) as e:
         print(f"      ⚠️ Gemini response parse error for {category}: {e}")
-        return original_items[:max_items]
+        return _deterministic_fallback(original_items, category, max_items)
 
     indices = [int(x.strip()) for x in re.findall(r"\b\d+\b", text) if int(x.strip()) < len(original_items)]
     selected = [original_items[i] for i in indices]
