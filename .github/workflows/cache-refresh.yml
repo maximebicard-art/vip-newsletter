@@ -1,0 +1,69 @@
+name: Cache Refresh (mid-week warm-up)
+
+# v4.0.6: GitHub evicts caches that haven't been accessed in ~7 days, and the
+# weekly newsletter workflow alone sat right on that edge — the 2026-11-28 run
+# started cold ("Cache not found"), re-categorized ~1,400 items, flooded the
+# Gemini pools, and the resulting 503 burst degraded every section. Running a
+# cache-only build Tuesday and Thursday keeps the cache warm and shrinks the
+# Friday run to the week's actual delta. SEND_EMAIL=0: nothing is emailed
+# (main.py saves the HTML to disk instead); the cache is saved by the restore
+# step's post-job auto-save.
+
+on:
+  schedule:
+    - cron: '0 12 * * 2'   # mardi 12h00 UTC (13h00 Paris)
+    - cron: '0 12 * * 4'   # jeudi 12h00 UTC (13h00 Paris)
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: '3.11'
+
+jobs:
+  refresh-cache:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Restore item cache
+        uses: actions/cache@v4
+        with:
+          path: item_cache.json
+          key: vip-state-${{ github.run_id }}
+          restore-keys: |
+            vip-state-
+
+      - name: Warm cache
+        env:
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          NEWSLETTER_RECIPIENT: ${{ secrets.NEWSLETTER_RECIPIENT }}
+          EMAIL_PROVIDER: ${{ secrets.EMAIL_PROVIDER }}
+          FROM_EMAIL: ${{ secrets.FROM_EMAIL }}
+          FROM_NAME: ${{ secrets.FROM_NAME }}
+          SENDER_NAME: ${{ secrets.SENDER_NAME }}
+          SENDER_TITLE: ${{ secrets.SENDER_TITLE }}
+          COMPANY_NAME: ${{ secrets.COMPANY_NAME }}
+          COMPANY_ADDRESS: ${{ secrets.COMPANY_ADDRESS }}
+          SENDER_EMAIL: ${{ secrets.SENDER_EMAIL }}
+          SENDER_PHONE: ${{ secrets.SENDER_PHONE }}
+          COMPANY_URL: ${{ secrets.COMPANY_URL }}
+          CALENDAR_LINK: ${{ secrets.CALENDAR_LINK }}
+          PREHEADER: ${{ secrets.PREHEADER }}
+          SEND_EMAIL: '0'
+          ITEM_CACHE_PATH: item_cache.json
+          CACHE_RETENTION_DAYS: '10'
+          SOFT_RESERVE_PCT: '0.30'
+          DEBUG_NEWSLETTER: '1'
+        run: |
+          python -m vip_newsletter
