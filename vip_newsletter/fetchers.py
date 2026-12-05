@@ -31,23 +31,12 @@ except ImportError:
     BS4 = False
 
 from .config import (
-    TMDB_API_KEY, TMDB_BASE, MUSIC_RSS_SOURCES, MUSIC_RELEASE_SIGNALS,
-    MUSIC_EXCLUDE_SIGNALS, SEMI_STATIC_EVENTS, MAX_ITEMS, _BROWSER_UA,
+    TMDB_API_KEY, TMDB_BASE, MUSIC_RSS_SOURCES, MUSIC_EXCLUDE_SIGNALS, _BROWSER_UA,
 )
+from .editorial_config import MUSIC_RELEASE_SIGNALS, SEMI_STATIC_EVENTS, MAX_ITEMS
 
 
-# =============================================================================
-# v4.0.5: Official resource links for recurring events
-# Keys are event names normalized exactly like EventsFetcher._add() does
-# (lowercase, whitespace-collapsed). Fashion weeks link to their official
-# calendar/schedule page; award shows to their nominees page (or the
-# closest stable official page when nominees live on a per-year URL).
-# Consulted in _add(): the resource link wins over any link the source
-# provided, so TVmaze's generic officialSite never overrides the curated
-# nominees/calendar URL.
-# =============================================================================
 _EVENT_RESOURCES = {
-    # --- Fashion weeks → official calendars ---
     "paris men's fashion week":   "https://www.fhcm.paris/en/paris-fashion-week/calendar",
     "paris haute couture week":   "https://www.fhcm.paris/en/paris-fashion-week/calendar",
     "paris fashion week":         "https://www.fhcm.paris/en/paris-fashion-week/calendar",
@@ -58,12 +47,16 @@ _EVENT_RESOURCES = {
     "new york fashion week":      "https://cfda.com/fashion-calendar",
     "copenhagen fashion week":    "https://copenhagenfashionweek.com/schedule",
     "pitti uomo":                 "https://www.pittimmagine.com/",
-    # --- Award shows → nominees / official pages ---
     "tony awards":                "https://www.tonyawards.com/nominees/",
     "grammy awards":              "https://www.grammy.com/awards",
     "emmy awards":                "https://www.emmys.com/awards/nominees-winners",
     "golden globe awards":        "https://www.goldenglobes.com/",
+    "academy awards (oscars)":    "https://www.oscars.org/99th-oscars-and-academy-key-dates",
     "bafta film awards":          "https://www.bafta.org/awards",
+    "sundance film festival":     "https://www.sundance.org/blogs/what-to-know-about-the-2027-sundance-film-festival/",
+    "berlinale":                  "https://www.berlinale.de/en/dates.html",
+    "cannes film festival":       "https://www.festival-cannes.com/en/f/kalendar/",
+    "tribeca film festival":      "https://www.tribecafilm.com/festival",
     "mtv vmas":                   "https://www.mtv.com/vma",
     "american music awards":      "https://www.theamas.com/nominees/",
     "cfda fashion awards":        "https://cfda.com/awards",
@@ -71,14 +64,9 @@ _EVENT_RESOURCES = {
     "gotham tv awards":           "https://thegotham.org/category/gotham-awards/",
     "bet awards":                 "https://www.bet.com/bet-awards",
     "british fashion awards":     "https://www.britishfashionawards.com/",
-    # --- Galas (no nominees — official event page) ---
     "lacma art+film gala":        "https://www.lacma.org/ArtPlusFilmGala",
 }
 
-# v4.0.6: official month windows per fashion week. Live scraping of
-# organizer pages only accepts dates inside these months. Fashion weeks
-# don't happen in December — the 2026-11-28 run matched "December 1" near
-# NYFW keywords on the CFDA calendar and rendered a phantom Dec 01 NYFW.
 _FASHION_WEEK_MONTH_WINDOWS = {
     "Milan Men's Fashion Week": {1, 6},
     "Paris Men's Fashion Week": {1, 6},
@@ -90,12 +78,9 @@ _FASHION_WEEK_MONTH_WINDOWS = {
 }
 
 
-# =============================================================================
-# TMDB Films
-# =============================================================================
 def get_tmdb_films():
     if not TMDB_API_KEY:
-        print("   ⚠️ TMDB_API_KEY not set — skipping film data")
+        print("   ⚠️ In Theaters unavailable: add the TMDB_API_KEY GitHub secret to enable it")
         return []
 
     films = {}
@@ -150,9 +135,6 @@ def get_tmdb_films():
     return sorted_films
 
 
-# =============================================================================
-# TVmaze Premieres
-# =============================================================================
 def get_tvmaze_premieres(days_ahead=14):
     MAJOR_PLATFORMS = {
         "netflix", "hbo", "max", "hulu", "apple tv+", "apple tv",
@@ -193,6 +175,12 @@ def get_tvmaze_premieres(days_ahead=14):
                 if not any(p in platform_lower for p in MAJOR_PLATFORMS):
                     continue
 
+                genres = show.get("genres", [])
+                genres_lower = " ".join(genres).lower()
+                if any(g in genres_lower for g in ("reality", "game show", "talk show")) \
+                        or show_name.lower() in {"selling sunset", "the real housewives"}:
+                    continue
+
                 seen_shows.add(show_name)
                 season_num = ep.get("season", 1)
                 premieres.append({
@@ -201,9 +189,10 @@ def get_tvmaze_premieres(days_ahead=14):
                     "platform": platform_name,
                     "season": season_num,
                     "is_new_series": season_num == 1,
-                    "genres": show.get("genres", []),
+                    "genres": genres,
                     "rating": (show.get("rating") or {}).get("average") or 0,
-                    "summary": re.sub(r"<[^>]+>", "", (show.get("summary") or ""))[:150],
+                    "summary": re.sub(r"<[^>]+>", "", (show.get("summary") or ""))[:200],
+                    "link": show.get("officialSite") or show.get("url") or "",
                 })
         except Exception as e:
             print(f"   ⚠️ TVmaze error for {date_str}: {e}")
@@ -212,12 +201,9 @@ def get_tvmaze_premieres(days_ahead=14):
     return premieres
 
 
-# =============================================================================
-# Music RSS
-# =============================================================================
 def get_music_from_rss():
     now = datetime.now()
-    cutoff = now - timedelta(days=14)
+    cutoff = now - timedelta(days=7)
     items = []
     seen_titles = set()
 
@@ -231,9 +217,15 @@ def get_music_from_rss():
 
                 if not any(sig in text_lower for sig in MUSIC_RELEASE_SIGNALS):
                     continue
-                # v4.0.2: drop aggregator "best of / you should listen"
-                # curation posts — they are not actual new releases.
                 if any(sig in text_lower for sig in MUSIC_EXCLUDE_SIGNALS):
+                    continue
+                release_specific = (
+                    "new album", "debut album", "releases album", "album out",
+                    "announces album", "new single", "new song", "new ep",
+                    "shares new", "drops new", "out now", "music video",
+                )
+                if any(sig in text_lower for sig in ("tour", "tour dates", "residency", "concert")) \
+                        and not any(sig in text_lower for sig in release_specific):
                     continue
                 if title in seen_titles:
                     continue
@@ -262,9 +254,6 @@ def get_music_from_rss():
     return items
 
 
-# =============================================================================
-# Events Fetcher
-# =============================================================================
 class EventsFetcher:
     _MONTHS = [
         "january", "february", "march", "april", "may", "june",
@@ -277,6 +266,7 @@ class EventsFetcher:
         ("emmy awards",              "Emmy Awards"),
         ("golden globe awards",      "Golden Globe Awards"),
         ("bafta film awards",        "BAFTA Film Awards"),
+        ("academy awards",           "Academy Awards (Oscars)"),
         ("mtv video music awards",   "MTV VMAs"),
         ("american music awards",    "American Music Awards"),
         ("cfda fashion awards",      "CFDA Fashion Awards"),
@@ -284,13 +274,13 @@ class EventsFetcher:
     ]
 
     _WIKI_FESTIVALS = [
-        ("2026 Cannes Film Festival",                    "Cannes Film Festival"),
-        ("2026 Venice International Film Festival",      "Venice Film Festival"),
-        ("2026 Toronto International Film Festival",     "Toronto International Film Festival (TIFF)"),
-        ("2026 Tribeca Film Festival",                   "Tribeca Film Festival"),
-        ("2026 Sundance Film Festival",                  "Sundance Film Festival"),
-        ("Telluride Film Festival 2026",                 "Telluride Film Festival"),
-        ("2026 Berlin International Film Festival",      "Berlinale"),
+        ("Cannes Film Festival",                    "Cannes Film Festival"),
+        ("Venice International Film Festival",      "Venice Film Festival"),
+        ("Toronto International Film Festival",     "Toronto International Film Festival (TIFF)"),
+        ("Tribeca Film Festival",                   "Tribeca Film Festival"),
+        ("Sundance Film Festival",                  "Sundance Film Festival"),
+        ("Telluride Film Festival",                 "Telluride Film Festival"),
+        ("Berlin International Film Festival",      "Berlinale"),
     ]
 
     _FASHION_BODIES = [
@@ -343,10 +333,6 @@ class EventsFetcher:
 
     def fetch_all(self):
         events = []
-        # v4.0.6: semi-static calendar FIRST. It carries the maintained
-        # official dates, and _add() dedups by normalized name — so a
-        # phantom date scraped later can no longer suppress the real one
-        # (2026-11-28: scraped "Dec 01" NYFW hid the real Feb 11 date).
         semi = self._fetch_semi_static()
         print(f"   📌 Semi-static annual events: {len(semi)}")
         events.extend(semi)
@@ -424,13 +410,9 @@ class EventsFetcher:
         if key in self._seen:
             return
         self._seen.add(key)
-        # v4.0.5: recurring events (fashion weeks, award shows, galas) get
-        # their curated official resource link — calendar page for fashion
-        # weeks, nominees page for award shows — overriding the generic
-        # link the live source may have provided.
         resource = _EVENT_RESOURCES.get(key)
         events.append({
-            "date": dt.strftime("%b %d"),
+            "date": dt.strftime("%b %d, %Y"),
             "name": name,
             "link": resource or link,
             "source": source,
@@ -507,12 +489,6 @@ class EventsFetcher:
                     pos += len(keyword)
                     hit += 1
 
-            # v4.0.6: only accept dates inside the official month window
-            # for this fashion week. Organizer pages contain many unrelated
-            # dates near the keywords (a Dec 1 date sat near "nyfw" on the
-            # CFDA page) — outside Feb/Sep (etc.) a date is noise by
-            # definition. Names already added by the semi-static calendar
-            # are skipped by _add()'s dedup regardless.
             allowed = _FASHION_WEEK_MONTH_WINDOWS.get(src["name"])
             for dt in sorted(dates_found):
                 if allowed and dt.month not in allowed:
@@ -524,55 +500,48 @@ class EventsFetcher:
 
     def _fetch_film_festivals_wiki(self):
         events = []
-        year = str(self.now.year)
-
-        for search_q, display_name in self._WIKI_FESTIVALS:
-            try:
-                r = requests.get(
-                    "https://en.wikipedia.org/w/api.php",
-                    params={
-                        "action": "query", "list": "search",
-                        "srsearch": search_q, "format": "json", "srlimit": 5,
-                    },
-                    timeout=10,
-                )
-                if r.status_code != 200:
-                    continue
-                results = r.json().get("query", {}).get("search", [])
-                if not results:
-                    continue
-                best = next(
-                    (res for res in results if year in res.get("title", "")),
-                    results[0],
-                )
-                r2 = requests.get(
-                    "https://en.wikipedia.org/w/api.php",
-                    params={
-                        "action": "query", "titles": best["title"],
-                        "prop": "extracts", "exintro": True,
-                        "explaintext": True, "format": "json",
-                    },
-                    timeout=10,
-                )
-                if r2.status_code != 200:
-                    continue
-                pages = r2.json().get("query", {}).get("pages", {})
-                for page in pages.values():
-                    extract = page.get("extract", "")
-                    if not extract:
+        for base_query, display_name in self._WIKI_FESTIVALS:
+            for year in (self.now.year, self.now.year + 1):
+                search_q = f"{year} {base_query}"
+                try:
+                    r = requests.get(
+                        "https://en.wikipedia.org/w/api.php",
+                        params={"action": "query", "list": "search",
+                                "srsearch": search_q, "format": "json", "srlimit": 5},
+                        timeout=10,
+                    )
+                    if r.status_code != 200:
                         continue
-                    dates = self._extract_dates(extract)
-                    for dt in dates:
-                        self._add(events, dt, display_name, "Wikipedia")
+                    results = r.json().get("query", {}).get("search", [])
+                    if not results:
+                        continue
+                    best = next((res for res in results if str(year) in res.get("title", "")), results[0])
+                    r2 = requests.get(
+                        "https://en.wikipedia.org/w/api.php",
+                        params={"action": "query", "titles": best["title"],
+                                "prop": "extracts", "exintro": True,
+                                "explaintext": True, "format": "json"},
+                        timeout=10,
+                    )
+                    if r2.status_code != 200:
+                        continue
+                    pages = r2.json().get("query", {}).get("pages", {})
+                    for page in pages.values():
+                        extract = page.get("extract", "")
+                        if not extract:
+                            continue
+                        dates = self._extract_dates(extract)
+                        for dt in dates:
+                            self._add(events, dt, display_name, "Wikipedia")
+                            break
                         break
-                    break
-            except Exception as e:
-                print(f"      ⚠️ Wikipedia '{display_name}': {e}")
+                except Exception as e:
+                    print(f"      ⚠️ Wikipedia '{display_name} {year}': {e}")
         return events
 
     def _fetch_semi_static(self):
         events = []
-        for name, date_str in SEMI_STATIC_EVENTS.items():
+        for name, date_str in SEMI_STATIC_EVENTS:
             if not date_str:
                 continue
             try:
@@ -597,22 +566,16 @@ class EventsFetcher:
 
 
 def _sort_events_chronologically(events):
-    now = datetime.now()
-    def parse_date(e):
-        date_str = e.get("date", "")
-        for year in [now.year, now.year + 1]:
-            try:
-                dt = datetime.strptime(f"{date_str} {year}", "%b %d %Y")
-                if dt >= now - timedelta(days=3):
-                    return dt
-            except Exception:
-                continue
-        return datetime(2099, 1, 1)
+    def parse_date(event):
+        try:
+            return datetime.strptime(event.get("date", ""), "%b %d, %Y")
+        except ValueError:
+            return datetime(2099, 1, 1)
     return sorted(events, key=parse_date)
 
 
 def get_curated_events(gemini_ranker=None):
-    from .ranking import _gemini_select
+    from .ranking import _gemini_select, _deterministic_fallback
     fetcher = EventsFetcher(tmdb_api_key=TMDB_API_KEY)
     all_events = fetcher.fetch_all()
 
@@ -620,24 +583,21 @@ def get_curated_events(gemini_ranker=None):
         print("   ⚠️ No events found from any live source")
         return []
 
-    if gemini_ranker and gemini_ranker.is_available() and len(all_events) > MAX_ITEMS["events"]:
+    candidates = all_events[:40]
+    if gemini_ranker and gemini_ranker.is_available() and len(candidates) > MAX_ITEMS["events"]:
         item_lines = [
             f"[{i}] {e['name']} | {e['date']} | Source: {e['source']}"
-            for i, e in enumerate(all_events[:40])
+            for i, e in enumerate(candidates)
         ]
-        priority = """PRIORITIZE:
-1. Fashion weeks (Paris Men's, Paris Women's, Paris Haute Couture, Milan, NY, London, Copenhagen)
-2. Major award shows (Oscars, Emmys, Grammys, Tonys, BAFTAs, CFDAs, VMAs, Golden Globes)
-3. Prestige film festivals (Cannes, Venice, TIFF, Tribeca, Sundance, Telluride)
-4. Major luxury industry galas (Met Gala, LACMA Art+Film, British Fashion Awards)
-5. Blockbuster film premieres (very high-profile only)
-SKIP: duplicates, minor events, any event appearing twice for the same occasion"""
-
+        priority = """Select only six useful upcoming dates for luxury/entertainment leaders.
+PRIORITIZE the next 120 days first, then major fashion weeks, Oscars, BAFTAs,
+Golden Globes, Cannes, Sundance, Berlinale and the Met Gala. Later editions
+may fill remaining slots only. SKIP duplicates, minor events and sports."""
         selected = _gemini_select(
             gemini_ranker, item_lines, "industry events",
-            MAX_ITEMS["events"], priority, all_events,
+            MAX_ITEMS["events"], priority, candidates,
         )
     else:
-        selected = all_events[:MAX_ITEMS["events"]]
+        selected = _deterministic_fallback(candidates, "industry events", MAX_ITEMS["events"])
 
     return _sort_events_chronologically(selected)
