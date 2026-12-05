@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -142,8 +143,9 @@ class TestTemplateRendering(unittest.TestCase):
             "source": "BoF",
             "summary": "A long summary that must not be truncated inside the lead block.",
         }]})
-        wrapper_style = html.split('<div class="email-wrapper" style="', 1)[1].split('"', 1)[0]
-        self.assertIn("font-family: Arial, Helvetica, sans-serif", wrapper_style)
+        wrapper_tag = html.split('<table class="email-wrapper"', 1)[1].split('>', 1)[0]
+        self.assertIn("font-family:Arial,Helvetica,sans-serif", wrapper_tag)
+        self.assertIn('bgcolor="#ffffff"', wrapper_tag)
         self.assertIn("Industry · BoF", html)
         self.assertIn('width="36"', html)
         self.assertNotIn("1 · Industry · BoF", html)
@@ -158,6 +160,23 @@ class TestTemplateRendering(unittest.TestCase):
         }]})
         self.assertIn("Louis Vuitton Names Damien Bertrand CEO", html)
         self.assertNotIn("Summary LVMH", html)
+        self.assertNotIn("Read more", html)
+        self.assertNotIn("source-tag", html)
+
+    def test_all_sections_use_the_same_brevo_safe_white_structure(self):
+        html = self._render({
+            "topStories": [{"headline": "LVMH Names CEO", "category_label": "Industry", "source": "WWD"}],
+            "industryNews": [{"headline": "Kering Reports Earnings", "source": "BoF"}],
+            "ambassadors": [{"headline": "Dior Names Global Ambassador", "source": "WWD"}],
+            "partnerships": [{"headline": "Saint Laurent Global Collaboration", "source": "WWD"}],
+            "castings": [{"headline": "Ayo Edebiri Joins Cast", "summary": "Noisy RSS summary", "source": "Deadline"}],
+            "tvPremieres": [{"title": "Nocturne", "date": "Fri, Dec 18", "platform": "Apple TV", "season": 1, "is_new_series": True}],
+            "events": [{"name": "Oscars", "date": "Mar 14, 2027"}],
+        })
+        self.assertGreaterEqual(html.count('bgcolor="#ffffff"'), 20)
+        self.assertNotIn("display:flex", html.replace(" ", ""))
+        self.assertNotIn("display:grid", html.replace(" ", ""))
+        self.assertNotIn("Noisy RSS summary", html)
 
     def test_no_empty_strong_tags(self):
         html = self._render({"castings": [{"headline": "Some Casting", "summary": "", "link": "", "source": ""}]})
@@ -327,20 +346,58 @@ class TestEditorialRebuild(unittest.TestCase):
         top = build_top_stories({"industryNews": [direct_item, roundup_item]})
         self.assertNotIn(roundup["title"], [item["headline"] for item in top])
 
+    def test_fourth_real_email_excludes_soft_and_peripheral_top_stories(self):
+        from vip_newsletter.ranking import build_top_stories, editorial_score
+        items = [
+            self.raw("Emily Dawn Long Partners With Mergers on First Los Angeles Store", source="WWD"),
+            self.raw("Arkose confie son acquisition digitale à Orixa", source="Stratégies"),
+            self.raw("Canada Goose to Open Snowflake Atelier, an Experiential Pop-Up at 318 Lafayette Street in New York", source="WWD"),
+            self.raw("Fit Check: Zendaya Channels 'Dune: Part Three' in Two Custom Jean Paul Gaultier Looks", source="Hypebeast"),
+            self.raw("Alex Eagle On The Art Of Being A Stylish Host", source="British Vogue"),
+            self.raw("Tru Fragrance & Beauty names new CEO", "A routine collaboration is also mentioned in this RSS summary.", source="FashionNetwork"),
+            self.raw("Caleres Q3 earnings rise as brand portfolio sales grow", source="FashionNetwork"),
+            self.raw("Walmart Names Former BlackRock Director as CEO of Flipkart", source="BoF"),
+            self.raw("Guess appoints Stephan Born as new CEO for the EMEA region", source="FashionNetwork"),
+            self.raw("Another PB for SportsShoes.com as yearly sales, earnings race ahead", source="FashionNetwork"),
+        ]
+        data = self.categorize(items)
+        industry_headlines = [item["headline"] for item in data["industryNews"]]
+        self.assertNotIn(items[0]["title"], industry_headlines)
+        self.assertNotIn(items[1]["title"], industry_headlines)
+        self.assertNotIn(items[3]["title"], industry_headlines)
+        self.assertNotIn(items[4]["title"], industry_headlines)
+        data["ambassadors"] = [{
+            "headline": "Dior names Sabrina Carpenter as global ambassador",
+            "source": "FashionNetwork", "prestige": 3, "confidence": "explicit",
+        }]
+        top = build_top_stories(data)
+        headlines = [item["headline"] for item in top]
+        self.assertEqual(headlines, [
+            "Tru Fragrance &amp; Beauty names new CEO",
+            "Caleres Q3 earnings rise as brand portfolio sales grow",
+            "Dior names Sabrina Carpenter as global ambassador",
+        ])
+        for weak in (items[0]["title"], items[1]["title"], items[2]["title"], items[3]["title"]):
+            self.assertNotIn(weak, headlines)
+        tru = next(item for item in data["industryNews"] if "Tru Fragrance" in item["headline"])
+        self.assertGreater(editorial_score(tru, "industryNews"), 40)
+
     def test_top_stories_are_not_repeated_in_detailed_sections(self):
         from vip_newsletter.ranking import remove_top_story_repeats
         lead = {"headline": "Louis Vuitton Names Damien Bertrand CEO", "link": "https://example.com/lv"}
         ambassador = {"headline": "Dior names Sabrina Carpenter as global ambassador", "link": "https://example.com/dior"}
         other = {"headline": "Caleres Q3 earnings rise as brand portfolio sales grow", "link": "https://example.com/caleres"}
+        alternate_dior = {"headline": "Dior Partners With Sabrina Carpenter 12/03/2026", "link": "https://example.com/dior-alt"}
         data = {
             "topStories": [lead, ambassador],
             "industryNews": [lead, other],
             "ambassadors": [ambassador],
-            "partnerships": [],
+            "partnerships": [alternate_dior],
         }
         remove_top_story_repeats(data)
         self.assertEqual(data["industryNews"], [other])
         self.assertEqual(data["ambassadors"], [])
+        self.assertEqual(data["partnerships"], [])
         self.assertEqual(len(data["topStories"]), 2)
 
     def test_music_release_outranks_tour(self):
@@ -361,6 +418,20 @@ class TestEditorialRebuild(unittest.TestCase):
         items += [{"headline": f"BoF Acquisition {i}", "source": "BoF"} for i in range(4)]
         selected = finalize_category(items, "industryNews", 6)
         self.assertLessEqual(sum(i["source"] == "WWD" for i in selected), 4)
+
+    def test_manual_workflow_ignores_and_preserves_sent_history(self):
+        with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
+            from vip_newsletter.main import NewsletterScraper, _is_manual_workflow_run
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "workflow_dispatch"}):
+            self.assertTrue(_is_manual_workflow_run())
+            scraper = NewsletterScraper()
+            with mock.patch("vip_newsletter.main.merge_and_persist_cache", return_value=[]), \
+                    mock.patch("vip_newsletter.main.get_sent_story_keys") as sent_history:
+                scraper.build_cache()
+                sent_history.assert_not_called()
+            self.assertEqual(scraper.sent_keys, set())
+        with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "schedule"}):
+            self.assertFalse(_is_manual_workflow_run())
 
     def test_sent_history_survives_candidate_pruning(self):
         from vip_newsletter.cache import mark_items_sent, get_sent_story_keys, merge_and_persist_cache
