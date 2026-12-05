@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
-"""
-VIP Newsletter — Smoke Tests
-v4.0: Minimal test coverage to prevent import/runtime regressions.
-v4.0.2: covers the Industry News routing fix, headline cleaning, the
-ambassador job-ad filter, and ambassador brand validation.
-"""
+"""VIP Newsletter — Smoke and editorial regression tests."""
 import os
 import sys
+import tempfile
 import unittest
+from datetime import datetime, timedelta
 
-# Ensure package is importable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from vip_newsletter.config import (
@@ -31,9 +27,6 @@ class TestConfig(unittest.TestCase):
 
 
 class TestEscapeRss(unittest.TestCase):
-    """v4.0.1 regression: feed titles often arrive pre-escaped, and titles
-    pass through escape_rss more than once — output must stay single-escaped."""
-
     def test_plain_text_escaped_once(self):
         self.assertEqual(escape_rss("Anne & Valentin"), "Anne &amp; Valentin")
 
@@ -49,41 +42,25 @@ class TestEscapeRss(unittest.TestCase):
 
 
 class TestCleanHeadline(unittest.TestCase):
-    """v4.0.2: _clean_headline strips editorial tags, trailing (Exclusive)
-    markers, and repairs the missing space after commas."""
-
     def test_strips_leading_exclusive(self):
-        self.assertEqual(
-            _clean_headline("EXCLUSIVE: Zendaya for Lancome"),
-            "Zendaya for Lancome")
+        self.assertEqual(_clean_headline("EXCLUSIVE: Zendaya for Lancome"), "Zendaya for Lancome")
 
     def test_strips_trailing_exclusive_marker(self):
-        self.assertEqual(
-            _clean_headline("Dior Names New Ambassador (Exclusive)"),
-            "Dior Names New Ambassador")
+        self.assertEqual(_clean_headline("Dior Names New Ambassador (Exclusive)"), "Dior Names New Ambassador")
 
     def test_repairs_comma_spacing(self):
-        self.assertEqual(
-            _clean_headline("Dior,Tomorrow Collection Revealed"),
-            "Dior, Tomorrow Collection Revealed")
+        self.assertEqual(_clean_headline("Dior,Tomorrow Collection Revealed"), "Dior, Tomorrow Collection Revealed")
 
     def test_normal_headline_untouched(self):
-        self.assertEqual(
-            _clean_headline("Saint Laurent Unveils Fall Collection, First Look"),
-            "Saint Laurent Unveils Fall Collection, First Look")
+        self.assertEqual(_clean_headline("Saint Laurent Unveils Fall Collection, First Look"), "Saint Laurent Unveils Fall Collection, First Look")
 
 
 class TestAmbassadorJobFilter(unittest.TestCase):
-    """v4.0.2: ambassador-recruitment ads are job listings in disguise and
-    must not reach the Ambassadors section."""
-
     def test_looking_for_new_brand_ambassador(self):
-        self.assertTrue(is_job_listing(
-            "Anne & Valentin is looking for a new brand ambassador"))
+        self.assertTrue(is_job_listing("Anne & Valentin is looking for a new brand ambassador"))
 
     def test_seeking_global_ambassador(self):
-        self.assertTrue(is_job_listing(
-            "The brand is seeking a new global ambassador"))
+        self.assertTrue(is_job_listing("The brand is seeking a new global ambassador"))
 
 
 class TestMusicExcludeSignals(unittest.TestCase):
@@ -93,19 +70,11 @@ class TestMusicExcludeSignals(unittest.TestCase):
 
 
 class TestIndustryNewsRouting(unittest.TestCase):
-    """v4.0.2 regression: CLASSIFIERS has no industryNews entry, which made
-    the section permanently empty. Curated industry sources must now route
-    straight into industryNews."""
-
     def test_curated_source_populates_industry_news(self):
         from vip_newsletter.classifiers import categorize_content
         raw = [
-            {"title": "LVMH Appoints New CEO of Fashion Group",
-             "summary": "LVMH has named a new chief executive.",
-             "link": "http://x/1", "source": "WWD"},
-            {"title": "Kering Reports Q3 Revenue Decline",
-             "summary": "Kering posted quarterly results.",
-             "link": "http://x/2", "source": "BoF"},
+            {"title": "LVMH Appoints New CEO of Fashion Group", "summary": "LVMH has named a new chief executive.", "link": "http://x/1", "source": "WWD"},
+            {"title": "Kering Reports Q3 Revenue Decline", "summary": "Kering posted quarterly results.", "link": "http://x/2", "source": "BoF"},
         ]
         categorized = categorize_content(raw)
         headlines = [i["headline"] for i in categorized["industryNews"]]
@@ -114,10 +83,8 @@ class TestIndustryNewsRouting(unittest.TestCase):
 
     def test_job_listing_still_excluded_from_industry_news(self):
         from vip_newsletter.classifiers import categorize_content
-        raw = [{"title": "Retail Jobs in Paris | 75001",
-                "summary": "apply now", "link": "x", "source": "WWD"}]
-        categorized = categorize_content(raw)
-        self.assertEqual(categorized["industryNews"], [])
+        raw = [{"title": "Retail Jobs in Paris | 75001", "summary": "apply now", "link": "x", "source": "WWD"}]
+        self.assertEqual(categorize_content(raw)["industryNews"], [])
 
 
 class TestAmbassadorBrandValidation(unittest.TestCase):
@@ -133,64 +100,166 @@ class TestAmbassadorBrandValidation(unittest.TestCase):
 
 class TestDedup(unittest.TestCase):
     def test_near_duplicate_detection(self):
-        a = "Chanel names new ambassador for fragrance line"
-        b = "Chanel appoints ambassador for new fragrance"
-        self.assertTrue(is_near_duplicate(a, b))
+        self.assertTrue(is_near_duplicate("Chanel names new ambassador for fragrance line", "Chanel appoints ambassador for new fragrance"))
 
     def test_non_duplicate(self):
-        a = "Nike launches new running shoe"
-        b = "Prada opens flagship store in Tokyo"
-        self.assertFalse(is_near_duplicate(a, b))
+        self.assertFalse(is_near_duplicate("Nike launches new running shoe", "Prada opens flagship store in Tokyo"))
 
 
 class TestCache(unittest.TestCase):
     def test_load_missing_cache(self):
-        result = _load_item_cache("/nonexistent/path.json")
-        self.assertEqual(result, {})
+        self.assertEqual(_load_item_cache("/nonexistent/path.json"), {})
 
 
 class TestTemplateRendering(unittest.TestCase):
-    """v4.0.1 regression: render() must provide the UPPERCASE keys the
-    template consumes, and section items must render their headlines."""
-
     def _render(self, data):
         from jinja2 import Template
-        tpl_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                                "newsletter_template.html")
+        tpl_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "newsletter_template.html")
         with open(tpl_path, encoding="utf-8") as f:
             return Template(f.read()).render(**data)
 
     def test_uppercase_signature_keys(self):
-        html = self._render({"SENDER_NAME": "Max", "SENDER_TITLE": "VIP Director",
-                             "COMPANY_NAME": "Acme", "COMPANY_ADDRESS": "",
-                             "SENDER_EMAIL": "m@acme.com", "SENDER_PHONE": "",
-                             "COMPANY_URL": "", "CALENDAR_LINK": "",
-                             "MONTH": "October", "YEAR": "2026", "PREHEADER": ""})
+        html = self._render({"SENDER_NAME": "Max", "SENDER_TITLE": "VIP Director", "COMPANY_NAME": "Acme", "COMPANY_ADDRESS": "", "SENDER_EMAIL": "m@acme.com", "SENDER_PHONE": "", "COMPANY_URL": "", "CALENDAR_LINK": "", "MONTH": "October", "YEAR": "2026", "PREHEADER": ""})
         self.assertIn("Max", html)
         self.assertIn("October 2026", html)
 
     def test_castings_render_headline(self):
-        html = self._render({"castings": [{"headline": "Ayo Edebiri Joins Cast",
-                                           "summary": "", "link": "", "source": "Deadline"}]})
+        html = self._render({"castings": [{"headline": "Ayo Edebiri Joins Cast", "summary": "", "link": "", "source": "Deadline"}]})
         self.assertIn("Ayo Edebiri Joins Cast", html)
 
     def test_music_and_premieres_inside_wrapper(self):
-        html = self._render({"newMusic": [{"title": "New Album Announced",
-                                           "source": "Pitchfork", "link": ""}],
-                             "tvPremieres": [{"title": "Nocturne", "date": "Fri, Oct 30",
-                                              "platform": "Apple TV", "season": 1,
-                                              "is_new_series": True}]})
+        html = self._render({"newMusic": [{"title": "New Album Announced", "source": "Pitchfork", "link": ""}], "tvPremieres": [{"title": "Nocturne", "date": "Fri, Oct 30", "platform": "Apple TV", "season": 1, "is_new_series": True}]})
         self.assertIn("New Album Announced", html)
         self.assertIn("Nocturne", html)
-        # both sections must appear BEFORE the end of .email-wrapper
         wrapper_end = html.index("end .email-wrapper")
         self.assertLess(html.index("New Music"), wrapper_end)
         self.assertLess(html.index("TV Premieres"), wrapper_end)
 
     def test_no_empty_strong_tags(self):
-        html = self._render({"castings": [{"headline": "Some Casting", "summary": "",
-                                           "link": "", "source": ""}]})
+        html = self._render({"castings": [{"headline": "Some Casting", "summary": "", "link": "", "source": ""}]})
         self.assertNotIn('<strong style="font-weight: bold; color: #000000;"></strong>', html)
+
+
+class TestEditorialRebuild(unittest.TestCase):
+    now = datetime(2026, 12, 4, 12, 0, 0)
+
+    def raw(self, title, summary="", source="WWD", link=None, age_days=1):
+        return {"title": title, "summary": summary, "source": source, "link": link or "https://example.com/" + str(abs(hash(title))), "published": self.now - timedelta(days=age_days)}
+
+    def categorize(self, items):
+        from vip_newsletter.classifiers import categorize_content
+        return categorize_content(items, now=self.now, sent_keys=set())
+
+    def test_rolling_week_drops_stale_story(self):
+        self.assertEqual(self.categorize([self.raw("Puig Acquires Parfums de Marly", age_days=9)])["industryNews"], [])
+
+    def test_real_ambassador_kept_retrospectives_rejected(self):
+        items = [
+            self.raw("Dior Names Sabrina Carpenter Global Ambassador", "The singer joins Dior as its new global ambassador."),
+            self.raw("BTS V's Best Celine Looks", "A retrospective of the global ambassador's best looks."),
+            self.raw("How Jin Wears Fred Jewellery", "How the global ambassador wears Fred jewellery."),
+            self.raw("Kirsten Dunst Talks About Khaite", "In this interview she discusses the campaign."),
+        ]
+        data = self.categorize(items)
+        self.assertEqual([i["headline"] for i in data["ambassadors"]], ["Dior Names Sabrina Carpenter Global Ambassador"])
+
+    def test_collaboration_routes_out_of_industry(self):
+        data = self.categorize([self.raw("Levi's x Saint Laurent Launch Collaboration")])
+        self.assertEqual(len(data["partnerships"]), 1)
+        self.assertEqual(data["industryNews"], [])
+
+    def test_cross_category_duplicate_appears_once(self):
+        items = [
+            self.raw("Guess x I.AM.GIA Taps Barbara Palvin for New Campaign", "Barbara Palvin fronts the collaboration campaign."),
+            self.raw("Guess and I.AM.GIA Launch Collaboration With Barbara Palvin", "The collaboration features Barbara Palvin."),
+        ]
+        data = self.categorize(items)
+        self.assertEqual(len(data["ambassadors"]) + len(data["partnerships"]) + len(data["industryNews"]), 1)
+
+    def test_two_casting_names_grouped_on_one_project(self):
+        items = [
+            self.raw("Chiwetel Ejiofor Joins Trigger Point", "He joins the cast of the series.", "Deadline"),
+            self.raw("Murray Bartlett Joins Trigger Point", "He joins the cast of the series.", "Deadline"),
+        ]
+        data = self.categorize(items)
+        self.assertEqual(len(data["castings"]), 1)
+        self.assertEqual(len(data["castings"][0].get("related_items", [])), 1)
+        self.assertEqual(data["tvProjects"], [])
+
+    def test_corporate_interview_and_controversy_rejected(self):
+        items = [
+            self.raw("Marvel Studios Promotes Two Executives", "The studio promotions were announced.", "Deadline"),
+            self.raw("Ben Stiller Talks About His New Film", "An interview about his career.", "Deadline"),
+            self.raw("Tomi Adeyemi Issues Apology", "The author apologizes for the controversy.", "Deadline"),
+        ]
+        data = self.categorize(items)
+        self.assertEqual(data["castings"] + data["filmProjects"] + data["tvProjects"], [])
+
+    def test_business_impact_outranks_installation(self):
+        from vip_newsletter.ranking import finalize_category
+        items = [
+            {"headline": "Dior Takes Over Selfridges With Installation", "source": "WWD"},
+            {"headline": "Louis Vuitton Names Damien Bertrand CEO", "source": "WWD", "prestige": 3},
+            {"headline": "Puig Acquires Majority Stake in Parfums de Marly", "source": "WWD", "prestige": 3},
+        ]
+        ranked = finalize_category(items, "industryNews", 3)
+        self.assertEqual(ranked[0]["headline"], "Puig Acquires Majority Stake in Parfums de Marly")
+        self.assertEqual(ranked[1]["headline"], "Louis Vuitton Names Damien Bertrand CEO")
+        self.assertEqual(ranked[2]["headline"], "Dior Takes Over Selfridges With Installation")
+
+    def test_music_release_outranks_tour(self):
+        from vip_newsletter.ranking import editorial_score
+        release = {"title": "Lana Del Rey Releases New Album", "source": "Pitchfork"}
+        tour = {"title": "Artist Announces World Tour Dates", "source": "Pitchfork"}
+        self.assertGreater(editorial_score(release, "newMusic"), editorial_score(tour, "newMusic"))
+
+    def test_reality_premiere_is_demoted(self):
+        from vip_newsletter.ranking import editorial_score
+        reality = {"title": "Selling Sunset", "genres": ["Reality"], "rating": 8}
+        drama = {"title": "The Devil's Hour", "genres": ["Drama"], "rating": 8}
+        self.assertLess(editorial_score(reality, "tvPremieres"), editorial_score(drama, "tvPremieres"))
+
+    def test_source_cap_limits_dominance(self):
+        from vip_newsletter.ranking import finalize_category
+        items = [{"headline": f"WWD Store Opening {i}", "source": "WWD"} for i in range(6)]
+        items += [{"headline": f"BoF Acquisition {i}", "source": "BoF"} for i in range(4)]
+        selected = finalize_category(items, "industryNews", 6)
+        self.assertLessEqual(sum(i["source"] == "WWD" for i in selected), 4)
+
+    def test_sent_history_survives_candidate_pruning(self):
+        from vip_newsletter.cache import mark_items_sent, get_sent_story_keys, merge_and_persist_cache
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "cache.json")
+            item = self.raw("Dior Names Sabrina Carpenter Global Ambassador")
+            merge_and_persist_cache([item], path)
+            mark_items_sent([item], path)
+            self.assertTrue(get_sent_story_keys(path))
+            merge_and_persist_cache([], path)
+            self.assertTrue(get_sent_story_keys(path))
+
+    def test_event_names_do_not_overwrite_across_years(self):
+        from vip_newsletter.editorial_config import SEMI_STATIC_EVENTS
+        self.assertIsInstance(SEMI_STATIC_EVENTS, list)
+        self.assertIn("Academy Awards (Oscars)", dict(SEMI_STATIC_EVENTS))
+        self.assertIn("2027-03-14", dict(SEMI_STATIC_EVENTS).values())
+
+    def test_volume_is_58_slots(self):
+        from vip_newsletter.editorial_config import MAX_ITEMS
+        self.assertEqual(sum(MAX_ITEMS.values()), 58)
+
+    def test_template_hierarchy_and_full_ambassador_headline(self):
+        from jinja2 import Template
+        with open("newsletter_template.html", encoding="utf-8") as f:
+            html = Template(f.read()).render(
+                topStories=[{"headline": "Puig Acquisition", "category_label": "Industry"}],
+                industryNews=[{"headline": "Puig Acquisition"}],
+                ambassadors=[{"headline": "Dior Names Sabrina Carpenter Global Ambassador", "talent": "Sabrina", "brand": "Dior"}],
+                events=[{"name": "Oscars", "date": "Mar 14, 2027"}],
+            )
+        self.assertLess(html.index("To Note This Week"), html.index(">Industry News</h2>"))
+        self.assertLess(html.index(">Industry News</h2>"), html.index(">Key Award Shows &amp; Events Ahead</h2>"))
+        self.assertIn("Dior Names Sabrina Carpenter Global Ambassador", html)
+        self.assertNotIn("Sabrina</strong> for Dior", html)
 
 
 if __name__ == "__main__":

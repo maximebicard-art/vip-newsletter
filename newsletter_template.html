@@ -17,13 +17,11 @@
         .section-header { display: flex; align-items: center; margin-bottom: 20px; }
         .section-header h2 { font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0; }
         .section-header .line { flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px; }
-        /* Events */
         .events-grid { display: grid; grid-template-columns: 80px 1fr; gap: 12px 20px; }
         .event-date { font-weight: bold; font-size: 14px; color: #000000; text-transform: uppercase; }
         .event-name { font-size: 14px; color: #333333; line-height: 1.4; }
         .event-name a { color: #333333; text-decoration: underline; }
         .events-note { margin-top: 15px; font-size: 12px; color: #666666; font-style: italic; }
-        /* Common list styles */
         .news-list, .partnership-list, .casting-list, .music-list, .premiere-list, .theaters-list { list-style: none; margin: 0; padding: 0; }
         .news-list li, .partnership-list li, .casting-list li, .music-list li, .premiere-list li, .theaters-list li { padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; line-height: 1.5; }
         .news-list li:last-child, .partnership-list li:last-child, .casting-list li:last-child, .music-list li:last-child, .premiere-list li:last-child, .theaters-list li:last-child { border-bottom: none; }
@@ -31,13 +29,11 @@
         .partnership-list li strong { font-weight: bold; }
         .casting-list li strong { font-weight: bold; color: #000000; }
         a.read-more { color: #0066cc; text-decoration: underline; font-size: 12px; }
-        /* Ambassadors */
         .ambassador-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
         .ambassador-item { padding: 8px 0; font-size: 14px; border-bottom: 1px solid #f0f0f0; }
         .ambassador-item:last-child { border-bottom: none; }
         .ambassador-item strong { font-weight: bold; }
         .ambassador-item a { color: #333333; text-decoration: underline; }
-        /* Projects */
         .projects-category { margin-bottom: 24px; }
         .projects-category:last-child { margin-bottom: 0; }
         .projects-category h3 { font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #666666; margin: 0 0 10px 0; padding-bottom: 5px; border-bottom: 2px solid #000000; display: inline-block; }
@@ -45,12 +41,10 @@
         .projects-list li { padding: 6px 0; border-bottom: 1px solid #f5f5f5; font-size: 14px; line-height: 1.5; }
         .projects-list li:last-child { border-bottom: none; }
         .projects-list li strong { font-weight: bold; }
-        /* Source tags */
         .source-tag { display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
         .new-series-tag { display: inline-block; color: #8a6d3b; font-weight: bold; font-size: 10px; padding: 2px 6px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
         .item-detail { color: #555555; }
         .item-meta { color: #666666; font-size: 12px; }
-        /* Footer */
         .footer { background-color: #000000; color: #ffffff; padding: 40px 30px; text-align: center; }
         .footer .signature { font-size: 16px; font-weight: bold; margin-bottom: 5px; }
         .footer .sender-name { font-size: 16px; font-weight: bold; margin-top: 10px; margin-bottom: 5px; }
@@ -59,7 +53,6 @@
         .footer .contact { font-size: 13px; color: #aaaaaa; line-height: 1.8; }
         .footer .contact a { color: #ffffff; text-decoration: underline; }
         .cta-button { display: inline-block; margin-top: 20px; padding: 12px 30px; background-color: #ffffff; color: #000000; text-decoration: none; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; }
-        /* Responsive */
         @media screen and (max-width: 600px) {
             .ambassador-grid { grid-template-columns: 1fr; }
             .events-grid { grid-template-columns: 1fr; gap: 4px 0; }
@@ -70,52 +63,51 @@
     </style>
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
-
-    <!-- Preheader: hidden preview text shown in email clients before open -->
     <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">{{ PREHEADER }}</div>
-
     <div class="email-wrapper" style="max-width: 680px; margin: 0 auto; background-color: #ffffff;">
-
-        <!-- ═══════════════════════════════════════════════════════════
-             HEADER
-        ════════════════════════════════════════════════════════════ -->
         <div class="header" style="background-color: #000000; color: #ffffff; padding: 40px 30px; text-align: center;">
             <h1 style="font-size: 28px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin: 0 0 8px 0;">VIP &amp; Industry News</h1>
             <div class="subtitle" style="font-size: 14px; font-weight: normal; letter-spacing: 3px; text-transform: uppercase; color: #cccccc; margin: 0;">{{ MONTH }} {{ YEAR }}</div>
         </div>
-
-        <!-- ═══════════════════════════════════════════════════════════
-             INTRO
-        ════════════════════════════════════════════════════════════ -->
         <div class="intro" style="padding: 30px; background-color: #fafafa; border-bottom: 1px solid #eeeeee;">
             <p style="font-size: 15px; color: #444444; margin: 0 0 10px 0; line-height: 1.6;">Hi all,</p>
-            <p style="font-size: 15px; color: #444444; margin: 0; line-height: 1.6;">I hope you are all doing well. I'm excited to share this month's VIP/Industry News with you all!</p>
+            <p style="font-size: 15px; color: #444444; margin: 0; line-height: 1.6;">I hope you are all doing well. Here are the essential VIP and industry stories for this week.</p>
         </div>
-
-        <!-- ═══════════════════════════════════════════════════════════
-             1. KEY AWARD SHOWS & EVENTS AHEAD
-        ════════════════════════════════════════════════════════════ -->
-        {% if events %}
-        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
+        {% if topStories %}
+        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee; background-color: #fafafa;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Key Award Shows &amp; Events Ahead</h2>
+                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">To Note This Week</h2>
                 <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
             </div>
-            <div class="events-grid" style="display: grid; grid-template-columns: 80px 1fr; gap: 12px 20px;">
-                {% for event in events %}
-                <div class="event-date" style="font-weight: bold; font-size: 14px; color: #000000; text-transform: uppercase;">{{ event.date }}</div>
-                <div class="event-name" style="font-size: 14px; color: #333333; line-height: 1.4;">
-                    {% if event.link %}<a href="{{ event.link }}" style="color: #333333; text-decoration: underline;" rel="noopener noreferrer" target="_blank">{{ event.name }}</a>{% else %}{{ event.name }}{% endif %}
-                </div>
+            <ol class="news-list" style="list-style: none; margin: 0; padding: 0; counter-reset: lead;">
+                {% for item in topStories %}
+                <li style="padding: 12px 0; border-bottom: 1px solid #e5e5e5; font-size: 15px; line-height: 1.5;">
+                    <span style="display: inline-block; font-size: 10px; color: #777777; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">{{ loop.index }} · {{ item.category_label }}</span><br>
+                    {% if item.link %}<a href="{{ item.link }}" style="color: #000000; text-decoration: none;" rel="noopener noreferrer" target="_blank"><strong>{{ item.headline }}</strong></a>{% else %}<strong>{{ item.headline }}</strong>{% endif %}
+                    {% if item.summary %}<br><span style="color: #555555; font-size: 13px;">{{ item.summary|truncate(170, true) }}</span>{% endif %}
+                </li>
                 {% endfor %}
-            </div>
-            <p class="events-note" style="margin-top: 15px; font-size: 12px; color: #666666; font-style: italic;">*Full {{ YEAR }} Events Calendar</p>
+            </ol>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             2. AMBASSADOR ANNOUNCEMENTS & CAMPAIGN STARS
-        ════════════════════════════════════════════════════════════ -->
+        {% if industryNews %}
+        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
+            <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
+                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Industry News</h2>
+                <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
+            </div>
+            <ul class="news-list" style="list-style: none; margin: 0; padding: 0;">
+                {% for item in industryNews %}
+                <li style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; line-height: 1.5;">
+                    <strong style="font-weight: bold; color: #000000;">{{ item.headline }}</strong>{% if item.summary %}: {{ item.summary|truncate(220, true) }}{% endif %}
+                    <br>
+                    {% if item.link %}<a href="{{ item.link }}" class="read-more" style="color: #0066cc; text-decoration: underline; font-size: 12px;" rel="noopener noreferrer" target="_blank">Read more →</a>{% endif %}
+                    {% if item.source %}<span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
         {% if ambassadors %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
@@ -125,29 +117,13 @@
             <div class="ambassador-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
                 {% for item in ambassadors %}
                 <div class="ambassador-item" style="padding: 8px 0; font-size: 14px; border-bottom: 1px solid #f0f0f0;">
-                    {% if item.talent and item.brand %}
-                        {% if item.link %}
-                        <a href="{{ item.link }}" style="color: #333333; text-decoration: underline;" rel="noopener noreferrer" target="_blank"><strong style="font-weight: bold;">{{ item.talent }}</strong> for {{ item.brand }}</a>
-                        {% else %}
-                        <strong style="font-weight: bold;">{{ item.talent }}</strong> for {{ item.brand }}
-                        {% endif %}
-                    {% else %}
-                        {% if item.link %}
-                        <a href="{{ item.link }}" style="color: #333333; text-decoration: underline;" rel="noopener noreferrer" target="_blank">{{ item.headline }}</a>
-                        {% else %}
-                        {{ item.headline }}
-                        {% endif %}
-                    {% endif %}
+                    {% if item.link %}<a href="{{ item.link }}" style="color: #333333; text-decoration: underline;" rel="noopener noreferrer" target="_blank"><strong style="font-weight: bold;">{{ item.headline }}</strong></a>{% else %}<strong style="font-weight: bold;">{{ item.headline }}</strong>{% endif %}
                     {% if item.source %}<br><span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
                 </div>
                 {% endfor %}
             </div>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             3. BRAND PARTNERSHIPS
-        ════════════════════════════════════════════════════════════ -->
         {% if partnerships %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
@@ -167,39 +143,10 @@
             </ul>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             4. INDUSTRY NEWS
-        ════════════════════════════════════════════════════════════ -->
-        {% if industryNews %}
-        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
-            <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Industry News</h2>
-                <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
-            </div>
-            <ul class="news-list" style="list-style: none; margin: 0; padding: 0;">
-                {% for item in industryNews %}
-                <li style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; line-height: 1.5;">
-                    <strong style="font-weight: bold; color: #000000;">{{ item.headline }}</strong>{% if item.summary %}: {{ item.summary }}{% endif %}
-                    <br>
-                    {% if item.link %}<a href="{{ item.link }}" class="read-more" style="color: #0066cc; text-decoration: underline; font-size: 12px;" rel="noopener noreferrer" target="_blank">Read more →</a>{% endif %}
-                    {% if item.source %}<span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
-                </li>
-                {% endfor %}
-            </ul>
-        </div>
-        {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             5. ONES TO WATCH / KEY CASTINGS
-             v4.0.1 FIX: items in this category carry "headline"/"summary"
-             keys (see classifiers._format_item) — "talent"/"project" do not
-             exist, which is why every title rendered empty.
-        ════════════════════════════════════════════════════════════ -->
         {% if castings %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Ones to Watch / Key Castings</h2>
+                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Key Castings</h2>
                 <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
             </div>
             <ul class="casting-list" style="list-style: none; margin: 0; padding: 0;">
@@ -207,6 +154,7 @@
                 <li style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; line-height: 1.5;">
                     <strong style="font-weight: bold; color: #000000;">{{ item.headline }}</strong>
                     {% if item.summary %}<br><span class="item-detail" style="color: #555555;">{{ item.summary|truncate(180, true) }}</span>{% endif %}
+                    {% for related in item.related_items %}<br><span class="item-detail" style="color: #333333;">Also: {% if related.link %}<a href="{{ related.link }}" style="color: #333333;" rel="noopener noreferrer" target="_blank">{{ related.headline }}</a>{% else %}{{ related.headline }}{% endif %}</span>{% endfor %}
                     <br>
                     {% if item.link %}<a href="{{ item.link }}" class="read-more" style="color: #0066cc; text-decoration: underline; font-size: 12px;" rel="noopener noreferrer" target="_blank">Read more →</a>{% endif %}
                     {% if item.source %}<span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
@@ -215,20 +163,12 @@
             </ul>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             6. TALENT WITH UPCOMING PROJECTS
-             v3.12 FIX: outer section only renders when filmProjects
-             or tvProjects have content — prevents empty header and
-             fixes nesting issue with the castings section.
-        ════════════════════════════════════════════════════════════ -->
         {% if filmProjects or tvProjects %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Talent with Upcoming Projects</h2>
+                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Film &amp; TV Projects</h2>
                 <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
             </div>
-
             {% if filmProjects %}
             <div class="projects-category" style="margin-bottom: 24px;">
                 <h3 style="font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #666666; margin: 0 0 10px 0; padding-bottom: 5px; border-bottom: 2px solid #000000; display: inline-block;">Films</h3>
@@ -237,6 +177,7 @@
                     <li style="padding: 6px 0; border-bottom: 1px solid #f5f5f5; font-size: 14px; line-height: 1.5;">
                         <strong style="font-weight: bold;">{{ item.headline }}</strong>
                         {% if item.summary %}<br><span class="item-detail" style="color: #555555;">{{ item.summary|truncate(180, true) }}</span>{% endif %}
+                        {% for related in item.related_items %}<br><span class="item-detail" style="color: #333333;">Also: {% if related.link %}<a href="{{ related.link }}" style="color: #333333;" rel="noopener noreferrer" target="_blank">{{ related.headline }}</a>{% else %}{{ related.headline }}{% endif %}</span>{% endfor %}
                         {% if item.link %}<br><a href="{{ item.link }}" class="read-more" style="color: #0066cc; text-decoration: underline; font-size: 12px;" rel="noopener noreferrer" target="_blank">Read more →</a>{% endif %}
                         {% if item.source %}<span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
                     </li>
@@ -244,7 +185,6 @@
                 </ul>
             </div>
             {% endif %}
-
             {% if tvProjects %}
             <div class="projects-category" style="margin-bottom: 0;">
                 <h3 style="font-size: 13px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #666666; margin: 0 0 10px 0; padding-bottom: 5px; border-bottom: 2px solid #000000; display: inline-block;">TV</h3>
@@ -253,6 +193,7 @@
                     <li style="padding: 6px 0; border-bottom: 1px solid #f5f5f5; font-size: 14px; line-height: 1.5;">
                         <strong style="font-weight: bold;">{{ item.headline }}</strong>
                         {% if item.summary %}<br><span class="item-detail" style="color: #555555;">{{ item.summary|truncate(180, true) }}</span>{% endif %}
+                        {% for related in item.related_items %}<br><span class="item-detail" style="color: #333333;">Also: {% if related.link %}<a href="{{ related.link }}" style="color: #333333;" rel="noopener noreferrer" target="_blank">{{ related.headline }}</a>{% else %}{{ related.headline }}{% endif %}</span>{% endfor %}
                         {% if item.link %}<br><a href="{{ item.link }}" class="read-more" style="color: #0066cc; text-decoration: underline; font-size: 12px;" rel="noopener noreferrer" target="_blank">Read more →</a>{% endif %}
                         {% if item.source %}<span class="source-tag" style="display: inline-block; background-color: #f0f0f0; color: #666666; font-size: 10px; padding: 2px 6px; border-radius: 3px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px;">{{ item.source }}</span>{% endif %}
                     </li>
@@ -260,18 +201,8 @@
                 </ul>
             </div>
             {% endif %}
-
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             7. IN THEATERS
-             v4.0.1 FIX: this section (and New Music / TV Premieres below)
-             used to live OUTSIDE .email-wrapper with unstyled class-only
-             markup, which is why it rendered below the signature with no
-             layout. Moved inside the wrapper with the standard section
-             styling and inline styles.
-        ════════════════════════════════════════════════════════════ -->
         {% if inTheaters %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
@@ -289,10 +220,6 @@
             </ul>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             8. NEW MUSIC
-        ════════════════════════════════════════════════════════════ -->
         {% if newMusic %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
@@ -310,10 +237,6 @@
             </ul>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             9. TV PREMIERES
-        ════════════════════════════════════════════════════════════ -->
         {% if tvPremieres %}
         <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
             <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
@@ -325,16 +248,29 @@
                 <li style="padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 14px; line-height: 1.5;">
                     <strong style="font-weight: bold; color: #000000;">{{ show.title }}</strong>
                     {% if show.is_new_series %}<span class="new-series-tag" style="display: inline-block; color: #8a6d3b; font-weight: bold; font-size: 10px; padding: 2px 6px; margin-top: 4px; text-transform: uppercase; letter-spacing: 0.5px; margin-left: 6px;">New Series</span>{% endif %}
-                    <br><span class="item-meta" style="color: #666666; font-size: 12px;">{{ show.platform }} | {{ show.date }} | Season {{ show.season }}</span>
+                    <br><span class="item-meta" style="color: #666666; font-size: 12px;">{{ show.platform }} | {{ show.date }}{% if show.season %} | Season {{ show.season }}{% else %} | Special{% endif %}</span>
                 </li>
                 {% endfor %}
             </ul>
         </div>
         {% endif %}
-
-        <!-- ═══════════════════════════════════════════════════════════
-             FOOTER
-        ════════════════════════════════════════════════════════════ -->
+        {% if events %}
+        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee;">
+            <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
+                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">Key Award Shows &amp; Events Ahead</h2>
+                <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
+            </div>
+            <div class="events-grid" style="display: grid; grid-template-columns: 80px 1fr; gap: 12px 20px;">
+                {% for event in events %}
+                <div class="event-date" style="font-weight: bold; font-size: 14px; color: #000000; text-transform: uppercase;">{{ event.date }}</div>
+                <div class="event-name" style="font-size: 14px; color: #333333; line-height: 1.4;">
+                    {% if event.link %}<a href="{{ event.link }}" style="color: #333333; text-decoration: underline;" rel="noopener noreferrer" target="_blank">{{ event.name }}</a>{% else %}{{ event.name }}{% endif %}
+                </div>
+                {% endfor %}
+            </div>
+            <p class="events-note" style="margin-top: 15px; font-size: 12px; color: #666666; font-style: italic;">*Selected upcoming dates · Full calendar below</p>
+        </div>
+        {% endif %}
         <div class="footer" style="background-color: #000000; color: #ffffff; padding: 40px 30px; text-align: center;">
             <div class="signature" style="font-size: 16px; font-weight: bold; margin-bottom: 5px;">Best,</div>
             <div class="sender-name" style="font-size: 16px; font-weight: bold; margin-top: 10px; margin-bottom: 5px;">{{ SENDER_NAME }}</div>
@@ -350,8 +286,6 @@
             <a href="{{ CALENDAR_LINK }}" class="cta-button" style="display: inline-block; margin-top: 20px; padding: 12px 30px; background-color: #ffffff; color: #000000; text-decoration: none; font-size: 12px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px;">View Full Events Calendar</a>
             {% endif %}
         </div>
-
     </div><!-- end .email-wrapper -->
-
 </body>
 </html>
