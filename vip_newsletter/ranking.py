@@ -47,6 +47,39 @@ def _source_score(source):
     return 1
 
 
+_GLOBAL_FLAGSHIP_BRANDS = (
+    "louis vuitton", "lvmh", "dior", "chanel", "hermès", "hermes", "gucci",
+    "kering", "prada", "richemont", "cartier", "tiffany", "bulgari",
+    "saint laurent", "balenciaga", "bottega veneta", "valentino", "celine",
+    "fendi", "givenchy", "loewe", "burberry", "versace", "armani", "puig",
+)
+_REGIONAL_CEO_SCOPE = re.compile(
+    r"\b(?:for|of|to lead)\b[^.]{0,45}\b(?:emea|europe|americas|north america|"
+    r"asia[ -]pacific|apac|middle east|united kingdom|uk|france)\b"
+)
+
+
+def _is_global_flagship_ceo(text):
+    """A flagship-house CEO move is more material than an unknown brand's CEO move."""
+    return any(re.search(rf"\b{re.escape(brand)}\b", text) for brand in _GLOBAL_FLAGSHIP_BRANDS)
+
+
+def _is_major_partnership_lead(item):
+    """Seasonal capsules and routine product drops are never opening-story material."""
+    text = _text(item)
+    if any(signal in text for signal in (
+        "holiday capsule", "holiday collection", "kithmas", "annual collection",
+        "debut collaboration", "fresh take", "unveil the air max", "wallabee",
+    )):
+        return False
+    strategic_signals = (
+        "global collaboration", "global partnership", "strategic partnership",
+        "long-term partnership", "long term partnership", "multi-year partnership",
+        "multiyear partnership", "creative partnership",
+    )
+    return float(item.get("prestige") or 0) >= 3 and any(signal in text for signal in strategic_signals)
+
+
 def editorial_score(item, category):
     """Transparent post-Gemini score: impact first, prestige and source second."""
     text = _text(item)
@@ -54,24 +87,35 @@ def editorial_score(item, category):
     score += 2 * float(item.get("prestige") or 0)
 
     if category == "industryNews":
-        impact_groups = [
-            (64, ("acquires", "acquisition", "merger", "majority stake", "takeover bid", "buys ")),
-            (60, ("names ceo", "named ceo", "new ceo", "appoints ceo", "chief executive", "ceo of louis vuitton")),
-            (50, ("luxury division", "new division", "chief marketing", "chief communications", "to lead avenue")),
-            (46, ("creative director", "artistic director", "design director")),
-            (40, ("bankruptcy", "restructuring", "layoffs", "receivership", "insolvency")),
-            (36, ("earnings", "revenue", "quarterly results", "fiscal", "ipo", "valuation")),
-            (30, ("steps down", "resigns", "departs", "leaves", "named president", "managing director")),
-            (10, ("new store", "opens store", "flagship", "boutique", "pop-up")),
-        ]
-        for points, signals in impact_groups:
-            if any(signal in text for signal in signals) or (points == 60 and _is_ceo_appointment(text)):
-                score += points
-                break
+        ceo_signals = ("names ceo", "named ceo", "new ceo", "appoints ceo", "chief executive")
+        if _is_ceo_appointment(text) or any(signal in text for signal in ceo_signals):
+            # The title alone is not the story: brand materiality and mandate scope matter.
+            score += 42
+            if _is_global_flagship_ceo(text):
+                score += 20
+            if _REGIONAL_CEO_SCOPE.search(text):
+                score -= 16
+        else:
+            impact_groups = [
+                (64, ("acquires", "acquisition", "merger", "majority stake", "takeover bid", "buys ")),
+                (50, ("luxury division", "new division", "chief marketing", "chief communications", "to lead avenue")),
+                (46, ("creative director", "artistic director", "design director")),
+                (40, ("bankruptcy", "restructuring", "layoffs", "receivership", "insolvency")),
+                (36, ("earnings", "revenue", "quarterly results", "fiscal", "ipo", "valuation")),
+                (30, ("steps down", "resigns", "departs", "leaves", "named president", "managing director")),
+                (10, ("new store", "opens store", "flagship", "boutique", "pop-up")),
+            ]
+            for points, signals in impact_groups:
+                if any(signal in text for signal in signals):
+                    score += points
+                    break
         if any(signal in text for signal in ("real estate", "flipkart", "defshop", "secret sales", "iconix", "pony")):
             score -= 18
-        if any(signal in text for signal in ("interview", "profile", "roundup", "collaboration", "capsule")):
-            score -= 15
+        if any(signal in text for signal in (
+            "interview", "profile", "roundup", "collaboration", "capsule",
+            "what makes a good", "why louis vuitton changed", "takes us to",
+        )):
+            score -= 30
     elif category == "ambassadors":
         score += {"explicit": 22, "campaign": 12}.get(item.get("confidence"), 0)
         if any(signal in text for signal in ("global ambassador", "house ambassador", "new face")):
@@ -191,6 +235,11 @@ def build_top_stories(data, max_items=5):
         chosen.append((category, item))
         existing.add(identity(item))
 
+    def lead_eligible(category, item):
+        if editorial_score(item, category) < minimum_scores[category]:
+            return False
+        return category != "partnerships" or _is_major_partnership_lead(item)
+
     for item in ranked["industryNews"][:min(3, max_items)]:
         add("industryNews", item)
 
@@ -198,7 +247,7 @@ def build_top_stories(data, max_items=5):
     for category in ("ambassadors", "partnerships"):
         if len(chosen) >= max_items:
             break
-        if ranked[category] and editorial_score(ranked[category][0], category) >= minimum_scores[category]:
+        if ranked[category] and lead_eligible(category, ranked[category][0]):
             add(category, ranked[category][0])
 
     if len(chosen) < max_items:
@@ -208,7 +257,7 @@ def build_top_stories(data, max_items=5):
                 if identity(item) in existing:
                     continue
                 score = editorial_score(item, category)
-                if score >= minimum_scores[category]:
+                if lead_eligible(category, item):
                     candidates.append((score, category, item))
         candidates.sort(key=lambda candidate: candidate[0], reverse=True)
         for _, category, item in candidates[:max_items - len(chosen)]:

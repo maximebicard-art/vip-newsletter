@@ -244,7 +244,7 @@ class TestEditorialRebuild(unittest.TestCase):
         headlines = [item["headline"] for item in build_top_stories(data)]
         self.assertIn(louis_vuitton["headline"], headlines)
         self.assertNotIn(moncler["headline"], headlines)
-        self.assertIn("Guess appoints Stephan Born as new CEO for the EMEA region", headlines)
+        self.assertNotIn("Guess appoints Stephan Born as new CEO for the EMEA region", headlines)
 
     def test_major_partnership_can_still_be_a_lead(self):
         from vip_newsletter.ranking import build_top_stories
@@ -263,6 +263,40 @@ class TestEditorialRebuild(unittest.TestCase):
             "partnerships": [partnership],
         }
         self.assertIn(partnership["headline"], [item["headline"] for item in build_top_stories(data)])
+
+    def test_second_real_email_replays_with_material_business_leads(self):
+        from vip_newsletter.ranking import build_top_stories, editorial_score
+        louis_vuitton = {
+            "headline": "Louis Vuitton appoints Damien Bertrand as new CEO",
+            "source": "FashionNetwork", "prestige": 2,
+        }
+        jupiter = {"headline": "Premium Haircare Brand Jupiter Names CEO", "source": "BoF", "prestige": 2}
+        guess_emea = {
+            "headline": "Guess appoints Stephan Born as new CEO for the EMEA region",
+            "source": "FashionNetwork", "prestige": 2,
+        }
+        tru = {"headline": "Tru Fragrance & Beauty names new CEO", "source": "FashionNetwork", "prestige": 2}
+        skims = {"headline": "Skims names first-ever chief marketing officer", "source": "FashionNetwork", "prestige": 2}
+        capsule = {
+            "headline": "Guess Debuts a Holiday Capsule Collection with I.Am.Gia",
+            "source": "WWD", "prestige": 2,
+        }
+        data = {
+            "industryNews": [jupiter, guess_emea, tru, louis_vuitton, skims],
+            "ambassadors": [{
+                "headline": "Dior names Sabrina Carpenter as global ambassador",
+                "source": "FashionNetwork", "prestige": 3, "confidence": "explicit",
+            }],
+            "partnerships": [capsule],
+        }
+        top = build_top_stories(data)
+        headlines = [item["headline"] for item in top]
+        self.assertEqual(headlines[0], louis_vuitton["headline"])
+        self.assertEqual(len(headlines), 5)
+        self.assertNotIn(guess_emea["headline"], headlines)
+        self.assertNotIn(capsule["headline"], headlines)
+        self.assertGreater(editorial_score(louis_vuitton, "industryNews"), editorial_score(jupiter, "industryNews"))
+        self.assertGreater(editorial_score(skims, "industryNews"), editorial_score(jupiter, "industryNews"))
 
     def test_music_release_outranks_tour(self):
         from vip_newsletter.ranking import editorial_score

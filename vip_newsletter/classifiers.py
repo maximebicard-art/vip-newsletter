@@ -152,7 +152,7 @@ def _format_industry_news(item):
     prestige = 0
     if hardness == "hard":
         prestige = 3 if any(b in text_lower for b in {
-            "lvmh", "kering", "chanel", "dior", "hermès", "hermes", "prada",
+            "lvmh", "louis vuitton", "kering", "chanel", "dior", "hermès", "hermes", "prada",
             "gucci", "cartier", "tiffany", "bulgari", "ysl", "saint laurent",
             "balenciaga", "bottega veneta", "valentino", "celine", "fendi",
             "givenchy", "loewe", "moncler", "burberry", "versace", "armani",
