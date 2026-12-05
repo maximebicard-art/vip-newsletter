@@ -26,6 +26,8 @@ _NON_NEWS_SIGNALS = (
     "how to wear", "wears fred", "vintage selection", "roundup",
     "december collaborations", "collaborations to know", "gift guide",
     "people moves", "this week's fashion retail", "this week’s fashion retail",
+    "fit check", "on the art of", "stylish host", "embraces an", "new style at",
+    "masters layering", "best dressed", "red carpet", "style evolution",
 )
 _ENTERTAINMENT_NOISE = _NON_NEWS_SIGNALS + (
     "apologizes", "apologises", "apology", "screenplay", "script page",
@@ -103,6 +105,14 @@ def _is_non_news(text):
     return any(signal in text for signal in _NON_NEWS_SIGNALS)
 
 
+def _has_any_signal(text, signals):
+    """Avoid routing a person named Mergers as a mergers-and-acquisitions story."""
+    return any(
+        re.search(rf"(?<!\w){re.escape(signal.strip())}(?!\w)", text)
+        for signal in signals
+    )
+
+
 def _is_partnership(text):
     return any(signal in text for signal in _PARTNERSHIP_SIGNALS) and not _is_non_news(text)
 
@@ -116,7 +126,7 @@ def _is_ambassador_announcement(text):
 
 def _route_lifestyle_category(text, target):
     """Business news wins; then explicit appointments; then collaborations."""
-    if any(signal in text for signal in _BUSINESS_SIGNALS):
+    if _has_any_signal(text, _BUSINESS_SIGNALS):
         return "industryNews"
     if _is_ambassador_announcement(text):
         return "ambassadors"
@@ -146,6 +156,15 @@ def _format_industry_news(item):
         return None
     if _is_non_news(text_lower):
         return None
+    source = item.get("source", "")
+    if source.lower() in {"stratégies", "la réclame"}:
+        sector_signals = (
+            "fashion", "mode", "luxury", "luxe", "beauty", "beauté", "parfum",
+            "fragrance", "cosmetic", "cosmétique", "retail", "lvmh", "kering",
+            "richemont", "dior", "chanel", "hermès", "hermes", "gucci", "prada",
+        )
+        if not any(signal in text_lower for signal in sector_signals):
+            return None
     hardness = classify_news_hardness(text_lower)
     if any(s in text_lower for s in ("pop-up", "installation", "selfridges takeover", "exhibition", "content series")) \
             and not any(s in text_lower for s in _BUSINESS_SIGNALS):

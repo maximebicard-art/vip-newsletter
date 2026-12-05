@@ -21,6 +21,11 @@ from .senders import EmailSender
 from .template import render_newsletter, generate_plain_text, save_newsletter
 
 
+def _is_manual_workflow_run():
+    """Manual test sends must not consume stories needed by the next test or weekly send."""
+    return os.getenv("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
+
+
 class NewsletterScraper:
     def __init__(self):
         self.gemini = GeminiRanker()
@@ -62,7 +67,11 @@ class NewsletterScraper:
 
     def build_cache(self):
         self.raw_items = merge_and_persist_cache(self.raw_items)
-        self.sent_keys = get_sent_story_keys()
+        if _is_manual_workflow_run():
+            self.sent_keys = set()
+            print("   🧪 Manual run: sent history ignored and left unchanged")
+        else:
+            self.sent_keys = get_sent_story_keys()
 
     def categorize(self):
         print("\n🗂️  Categorizing content...")
@@ -163,7 +172,10 @@ class NewsletterScraper:
                 sent_items.extend(self.data.get(category, []))
                 for item in self.data.get(category, []):
                     sent_items.extend(item.get("related_items", []))
-            mark_items_sent(sent_items)
+            if _is_manual_workflow_run():
+                print("   🧪 Manual send: sent history unchanged")
+            else:
+                mark_items_sent(sent_items)
 
     def run(self):
         print("=" * 60)

@@ -21,6 +21,19 @@ def _text(item):
     return f"{item.get('headline') or item.get('title') or item.get('name') or ''} {item.get('summary') or ''}".lower()
 
 
+def _headline_text(item):
+    """Editorial impact must come from the headline, not incidental RSS-summary words."""
+    return (item.get("headline") or item.get("title") or item.get("name") or "").lower()
+
+
+def _has_any(text, signals):
+    """Match complete words/phrases: 'Mergers' is a surname, not a merger."""
+    return any(
+        re.search(rf"(?<!\w){re.escape(signal.strip())}(?!\w)", text)
+        for signal in signals
+    )
+
+
 def _is_ceo_appointment(text):
     """Catch appointments even when the executive's name separates verb and title."""
     return bool(re.search(
@@ -72,6 +85,28 @@ def _is_roundup_item(item):
     ))
 
 
+_PERIPHERAL_INDUSTRY_SIGNALS = (
+    "walmart", "flipkart", "sportsshoes.com", "sports shoes", "real estate",
+    "defshop", "secret sales", "iconix", "pony", "arkose", "orixa",
+)
+_MATERIAL_INDUSTRY_SIGNALS = (
+    "acquires", "acquisition", "majority stake", "takeover bid", "buys",
+    "chief marketing", "chief communications", "chief brand", "chief creative",
+    "creative director", "artistic director", "design director", "new division",
+    "luxury division", "bankruptcy", "restructuring", "layoffs", "receivership",
+    "insolvency", "earnings", "revenue", "quarterly results", "fiscal", "ipo",
+    "valuation", "steps down", "resigns", "departs", "named president",
+)
+
+
+def _is_material_industry_lead(item):
+    """Only material, in-scope business news can open the newsletter."""
+    text = _headline_text(item)
+    if _has_any(text, _PERIPHERAL_INDUSTRY_SIGNALS) or _REGIONAL_CEO_SCOPE.search(text):
+        return False
+    return _is_ceo_appointment(text) or _has_any(text, _MATERIAL_INDUSTRY_SIGNALS)
+
+
 def _is_major_partnership_lead(item):
     """Seasonal capsules and routine product drops are never opening-story material."""
     text = _text(item)
@@ -90,7 +125,7 @@ def _is_major_partnership_lead(item):
 
 def editorial_score(item, category):
     """Transparent post-Gemini score: impact first, prestige and source second."""
-    text = _text(item)
+    text = _headline_text(item)
     score = float(_source_score(item.get("source")))
     score += 2 * float(item.get("prestige") or 0)
 
@@ -105,7 +140,7 @@ def editorial_score(item, category):
                 score -= 16
         else:
             impact_groups = [
-                (64, ("acquires", "acquisition", "merger", "majority stake", "takeover bid", "buys ")),
+                (64, ("acquires", "acquisition", "majority stake", "takeover bid", "buys")),
                 (50, ("luxury division", "new division", "chief marketing", "chief communications", "to lead avenue")),
                 (46, ("creative director", "artistic director", "design director")),
                 (40, ("bankruptcy", "restructuring", "layoffs", "receivership", "insolvency")),
@@ -114,12 +149,12 @@ def editorial_score(item, category):
                 (10, ("new store", "opens store", "flagship", "boutique", "pop-up")),
             ]
             for points, signals in impact_groups:
-                if any(signal in text for signal in signals):
+                if _has_any(text, signals):
                     score += points
                     break
-        if any(signal in text for signal in ("real estate", "flipkart", "defshop", "secret sales", "iconix", "pony")):
-            score -= 18
-        if any(signal in text for signal in (
+        if _has_any(text, _PERIPHERAL_INDUSTRY_SIGNALS):
+            score -= 30
+        if _has_any(text, (
             "interview", "profile", "roundup", "collaboration", "capsule",
             "what makes a good", "why louis vuitton changed", "takes us to",
         )):
@@ -221,63 +256,51 @@ def finalize_category(items, category, max_items):
 
 
 def build_top_stories(data, max_items=5):
-    """Lead with business news; add lifestyle leads only when they clear a quality bar."""
+    """Select only material leads; never pad the opening block to reach five items."""
     categories = ("industryNews", "ambassadors", "partnerships")
     labels = {"industryNews": "Industry", "ambassadors": "Ambassador", "partnerships": "Partnership"}
-    minimum_scores = {"industryNews": float("-inf"), "ambassadors": 25, "partnerships": 20}
-    ranked = {
-        category: sorted(
-            (item for item in data.get(category, []) if not _is_roundup_item(item)),
-            key=lambda item: editorial_score(item, category),
-            reverse=True,
-        )
-        for category in categories
-    }
-    chosen = []
+    minimum_scores = {"industryNews": 30, "ambassadors": 25, "partnerships": 20}
+    candidates = []
     existing = set()
 
-    def identity(item):
-        return item.get("link") or item.get("headline") or item.get("title")
+    for category in categories:
+        for item in data.get(category, []):
+            if _is_roundup_item(item):
+                continue
+            identity = item.get("link") or item.get("headline") or item.get("title")
+            if not identity or identity in existing:
+                continue
+            score = editorial_score(item, category)
+            if score < minimum_scores[category]:
+                continue
+            if category == "industryNews" and not _is_material_industry_lead(item):
+                continue
+            if category == "partnerships" and not _is_major_partnership_lead(item):
+                continue
+            candidates.append((score, category, item))
+            existing.add(identity)
 
-    def add(category, item):
-        chosen.append((category, item))
-        existing.add(identity(item))
-
-    def lead_eligible(category, item):
-        if editorial_score(item, category) < minimum_scores[category]:
-            return False
-        return category != "partnerships" or _is_major_partnership_lead(item)
-
-    for item in ranked["industryNews"][:min(3, max_items)]:
-        add("industryNews", item)
-
-    # Diversity is desirable, never mandatory: a routine capsule must not displace a major CEO move.
-    for category in ("ambassadors", "partnerships"):
-        if len(chosen) >= max_items:
-            break
-        if ranked[category] and lead_eligible(category, ranked[category][0]):
-            add(category, ranked[category][0])
-
-    if len(chosen) < max_items:
-        candidates = []
-        for category in categories:
-            for item in ranked[category]:
-                if identity(item) in existing:
-                    continue
-                score = editorial_score(item, category)
-                if lead_eligible(category, item):
-                    candidates.append((score, category, item))
-        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
-        for _, category, item in candidates[:max_items - len(chosen)]:
-            add(category, item)
-
-    chosen.sort(key=lambda pair: editorial_score(pair[1], pair[0]), reverse=True)
+    candidates.sort(key=lambda candidate: candidate[0], reverse=True)
     leads = []
-    for category, item in chosen[:max_items]:
+    for _, category, item in candidates[:max_items]:
         lead = dict(item)
         lead["category_label"] = labels[category]
         leads.append(lead)
     return leads
+
+
+def _lead_person_and_organization(headline):
+    """Recognize the same appointment when a partner feed uses different wording."""
+    match = re.search(
+        r"\b(?:names?|appoints?|taps?|welcomes)\s+"
+        r"([A-Z][\w'’.-]+(?:\s+[A-Z][\w'’.-]+){1,3})"
+        r"(?=\s+(?:as|for|to|global|new|chief)\b)",
+        headline or "",
+    )
+    if not match:
+        return None
+    organization = (headline or "")[:match.start()].strip(" :–—-")
+    return match.group(1).lower(), organization.lower()
 
 
 def remove_top_story_repeats(data):
@@ -288,13 +311,23 @@ def remove_top_story_repeats(data):
         re.sub(r"\s+", " ", (item.get("headline") or "").strip().lower())
         for item in leads if item.get("headline")
     }
+    lead_people = [
+        value for value in (_lead_person_and_organization(item.get("headline", "")) for item in leads)
+        if value
+    ]
     for category in ("industryNews", "ambassadors", "partnerships"):
         kept = []
         for item in data.get(category, []):
-            headline = re.sub(r"\s+", " ", (item.get("headline") or "").strip().lower())
+            raw_headline = item.get("headline") or ""
+            headline = re.sub(r"\s+", " ", raw_headline.strip().lower())
             if _is_roundup_item(item):
                 continue
             if (item.get("link") and item.get("link") in lead_links) or headline in lead_headlines:
+                continue
+            if any(
+                person in headline and organization and organization in headline
+                for person, organization in lead_people
+            ):
                 continue
             kept.append(item)
         data[category] = kept
