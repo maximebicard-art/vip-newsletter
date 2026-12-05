@@ -21,6 +21,15 @@ def _text(item):
     return f"{item.get('headline') or item.get('title') or item.get('name') or ''} {item.get('summary') or ''}".lower()
 
 
+def _is_ceo_appointment(text):
+    """Catch appointments even when the executive's name separates verb and title."""
+    return bool(re.search(
+        r"\b(?:names?|named|naming|appoints?|appointed|taps?|tapped|promotes?|promoted)\b"
+        r"[^.]{0,100}\b(?:ceo|chief executive(?: officer)?)\b",
+        text,
+    ))
+
+
 def _source_score(source):
     source = (source or "").lower()
     if source.startswith("bof") or source.startswith("business of fashion"):
@@ -56,7 +65,7 @@ def editorial_score(item, category):
             (10, ("new store", "opens store", "flagship", "boutique", "pop-up")),
         ]
         for points, signals in impact_groups:
-            if any(signal in text for signal in signals):
+            if any(signal in text for signal in signals) or (points == 60 and _is_ceo_appointment(text)):
                 score += points
                 break
         if any(signal in text for signal in ("real estate", "flipkart", "defshop", "secret sales", "iconix", "pony")):
@@ -160,29 +169,58 @@ def finalize_category(items, category, max_items):
 
 
 def build_top_stories(data, max_items=5):
-    """Three business leads plus the best ambassador and partnership stories."""
+    """Lead with business news; add lifestyle leads only when they clear a quality bar."""
+    categories = ("industryNews", "ambassadors", "partnerships")
+    labels = {"industryNews": "Industry", "ambassadors": "Ambassador", "partnerships": "Partnership"}
+    minimum_scores = {"industryNews": float("-inf"), "ambassadors": 25, "partnerships": 20}
+    ranked = {
+        category: sorted(
+            data.get(category, []),
+            key=lambda item: editorial_score(item, category),
+            reverse=True,
+        )
+        for category in categories
+    }
     chosen = []
-    quotas = (("industryNews", 3), ("ambassadors", 1), ("partnerships", 1))
-    for category, quota in quotas:
-        ranked = sorted(data.get(category, []), key=lambda item: editorial_score(item, category), reverse=True)
-        for item in ranked[:quota]:
-            lead = dict(item)
-            lead["category_label"] = {"industryNews": "Industry", "ambassadors": "Ambassador", "partnerships": "Partnership"}[category]
-            chosen.append(lead)
+    existing = set()
+
+    def identity(item):
+        return item.get("link") or item.get("headline") or item.get("title")
+
+    def add(category, item):
+        chosen.append((category, item))
+        existing.add(identity(item))
+
+    for item in ranked["industryNews"][:min(3, max_items)]:
+        add("industryNews", item)
+
+    # Diversity is desirable, never mandatory: a routine capsule must not displace a major CEO move.
+    for category in ("ambassadors", "partnerships"):
+        if len(chosen) >= max_items:
+            break
+        if ranked[category] and editorial_score(ranked[category][0], category) >= minimum_scores[category]:
+            add(category, ranked[category][0])
+
     if len(chosen) < max_items:
-        existing = {item.get("link") or item.get("headline") for item in chosen}
-        for category in ("industryNews", "ambassadors", "partnerships"):
-            for item in sorted(data.get(category, []), key=lambda x: editorial_score(x, category), reverse=True):
-                identity = item.get("link") or item.get("headline")
-                if identity in existing:
+        candidates = []
+        for category in categories:
+            for item in ranked[category]:
+                if identity(item) in existing:
                     continue
-                lead = dict(item)
-                lead["category_label"] = category.replace("News", "").title()
-                chosen.append(lead)
-                existing.add(identity)
-                if len(chosen) >= max_items:
-                    return chosen[:max_items]
-    return chosen[:max_items]
+                score = editorial_score(item, category)
+                if score >= minimum_scores[category]:
+                    candidates.append((score, category, item))
+        candidates.sort(key=lambda candidate: candidate[0], reverse=True)
+        for _, category, item in candidates[:max_items - len(chosen)]:
+            add(category, item)
+
+    chosen.sort(key=lambda pair: editorial_score(pair[1], pair[0]), reverse=True)
+    leads = []
+    for category, item in chosen[:max_items]:
+        lead = dict(item)
+        lead["category_label"] = labels[category]
+        leads.append(lead)
+    return leads
 
 
 class GeminiRanker:

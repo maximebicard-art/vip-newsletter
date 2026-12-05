@@ -135,6 +135,19 @@ class TestTemplateRendering(unittest.TestCase):
         self.assertLess(html.index("New Music"), wrapper_end)
         self.assertLess(html.index("TV Premieres"), wrapper_end)
 
+    def test_brevo_safe_font_and_compact_top_stories(self):
+        html = self._render({"topStories": [{
+            "headline": "Louis Vuitton Names Damien Bertrand CEO",
+            "category_label": "Industry",
+            "source": "BoF",
+            "summary": "A long summary that must not be truncated inside the lead block.",
+        }]})
+        wrapper_style = html.split('<div class="email-wrapper" style="', 1)[1].split('"', 1)[0]
+        self.assertIn("font-family: Arial, Helvetica, sans-serif", wrapper_style)
+        self.assertIn("1 · Industry · BoF", html)
+        self.assertNotIn("A long summary that must not be truncated", html)
+        self.assertIn('role="presentation"', html)
+
     def test_no_empty_strong_tags(self):
         html = self._render({"castings": [{"headline": "Some Casting", "summary": "", "link": "", "source": ""}]})
         self.assertNotIn('<strong style="font-weight: bold; color: #000000;"></strong>', html)
@@ -206,6 +219,50 @@ class TestEditorialRebuild(unittest.TestCase):
         self.assertEqual(ranked[0]["headline"], "Puig Acquires Majority Stake in Parfums de Marly")
         self.assertEqual(ranked[1]["headline"], "Louis Vuitton Names Damien Bertrand CEO")
         self.assertEqual(ranked[2]["headline"], "Dior Takes Over Selfridges With Installation")
+
+    def test_real_ceo_headline_replaces_minor_moncler_lead(self):
+        from vip_newsletter.ranking import build_top_stories, editorial_score
+        louis_vuitton = {"headline": "Louis Vuitton Names Damien Bertrand CEO", "source": "BoF"}
+        sephora = {"headline": "Artemis Patrick Named President and Chief Executive Officer of Sephora Americas", "source": "WWD Beauty"}
+        moncler = {
+            "headline": "Moncler x God's True Cashmere : cet hiver, vous ne jurerez que par ces chemises",
+            "summary": "La collaboration mode et bien-être star de l'hiver 2026.",
+            "source": "Vogue France",
+        }
+        data = {
+            "industryNews": [
+                {"headline": "Medical Aesthetics Booms: Galderma’s ZO Skin Health Acquisition Signals Strategic Surge in Science-Backed Skin Care", "source": "WWD Beauty"},
+                sephora,
+                {"headline": "Guess appoints Stephan Born as new CEO for the EMEA region", "source": "FashionNetwork"},
+                {"headline": "Skims names first-ever chief marketing officer", "source": "FashionNetwork"},
+                louis_vuitton,
+            ],
+            "ambassadors": [{"headline": "Dior names Sabrina Carpenter as global ambassador", "source": "FashionNetwork", "confidence": "explicit"}],
+            "partnerships": [moncler],
+        }
+        self.assertGreater(editorial_score(louis_vuitton, "industryNews"), editorial_score(sephora, "industryNews"))
+        headlines = [item["headline"] for item in build_top_stories(data)]
+        self.assertIn(louis_vuitton["headline"], headlines)
+        self.assertNotIn(moncler["headline"], headlines)
+        self.assertIn("Guess appoints Stephan Born as new CEO for the EMEA region", headlines)
+
+    def test_major_partnership_can_still_be_a_lead(self):
+        from vip_newsletter.ranking import build_top_stories
+        partnership = {
+            "headline": "Saint Laurent and Levi's Launch Global Collaboration",
+            "summary": "A limited-edition global capsule collection.",
+            "source": "WWD",
+            "prestige": 3,
+        }
+        data = {
+            "industryNews": [
+                {"headline": "LVMH Names Alex Doe CEO of Fashion Group", "source": "BoF"},
+                {"headline": "Kering Reports Quarterly Results", "source": "WWD"},
+                {"headline": "Prada Names New Creative Director", "source": "WWD"},
+            ],
+            "partnerships": [partnership],
+        }
+        self.assertIn(partnership["headline"], [item["headline"] for item in build_top_stories(data)])
 
     def test_music_release_outranks_tour(self):
         from vip_newsletter.ranking import editorial_score
