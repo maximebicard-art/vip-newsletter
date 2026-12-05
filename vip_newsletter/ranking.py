@@ -1,58 +1,188 @@
 #!/usr/bin/env python3
-"""
-VIP Newsletter — Gemini Ranking Engine
-v4.0: Extracted from monolithic v3.36.
-v4.0.2: GeminiRanker.rank() takes a caller-controlled max_items (the
-newsletter's MAX_ITEMS[category]) instead of a hardcoded 10.
-v4.0.4: transient Gemini errors (429/503 "high demand") are retried with
-exponential backoff instead of degrading every category to an unranked
-first-N fallback in a single burst of 503s.
-v4.0.6: request timeout 30s → 60s (read timeouts were exhausting retries
-before backoff could help), and the failure fallback is now a deterministic
-quality score instead of raw feed order — the 2026-11-28 cold-cache run
-shipped Burger King x Deschamps in Brand Partnerships straight from the
-first-N fallback.
-"""
+"""Gemini selection followed by deterministic editorial hierarchy."""
 import os
 import re
 import time
+from datetime import datetime
 import requests
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
-
-# v4.0.4: status codes worth retrying. 503 is Gemini's "high demand" spike;
-# 429 is rate limiting; the 5xx set covers gateway blips. Anything else
-# (400/401/403) fails immediately — retrying a bad request is pointless.
 _RETRIABLE_STATUS = {429, 500, 502, 503, 504}
 _MAX_ATTEMPTS = 4
 _BASE_BACKOFF_S = 5
 _MAX_BACKOFF_S = 45
+_SOURCE_CAPS = {
+    "industryNews": 4, "ambassadors": 3, "partnerships": 3,
+    "castings": 4, "filmProjects": 3, "tvProjects": 3, "newMusic": 2,
+}
+
+
+def _text(item):
+    return f"{item.get('headline') or item.get('title') or item.get('name') or ''} {item.get('summary') or ''}".lower()
+
+
+def _source_score(source):
+    source = (source or "").lower()
+    if source.startswith("bof") or source.startswith("business of fashion"):
+        return 7
+    if source.startswith("wwd") or source.startswith("vogue business"):
+        return 6
+    if source.startswith("variety") or source.startswith("thr") or source.startswith("the hollywood"):
+        return 5
+    if source.startswith("deadline") or source.startswith("drapers"):
+        return 4
+    if source.startswith("pitchfork") or source.startswith("rolling stone") or source.startswith("billboard"):
+        return 4
+    if source.startswith("fashionnetwork"):
+        return 2
+    return 1
+
+
+def editorial_score(item, category):
+    """Transparent post-Gemini score: impact first, prestige and source second."""
+    text = _text(item)
+    score = float(_source_score(item.get("source")))
+    score += 2 * float(item.get("prestige") or 0)
+
+    if category == "industryNews":
+        impact_groups = [
+            (64, ("acquires", "acquisition", "merger", "majority stake", "takeover bid", "buys ")),
+            (60, ("names ceo", "named ceo", "new ceo", "appoints ceo", "chief executive", "ceo of louis vuitton")),
+            (50, ("luxury division", "new division", "chief marketing", "chief communications", "to lead avenue")),
+            (46, ("creative director", "artistic director", "design director")),
+            (40, ("bankruptcy", "restructuring", "layoffs", "receivership", "insolvency")),
+            (36, ("earnings", "revenue", "quarterly results", "fiscal", "ipo", "valuation")),
+            (30, ("steps down", "resigns", "departs", "leaves", "named president", "managing director")),
+            (10, ("new store", "opens store", "flagship", "boutique", "pop-up")),
+        ]
+        for points, signals in impact_groups:
+            if any(signal in text for signal in signals):
+                score += points
+                break
+        if any(signal in text for signal in ("real estate", "flipkart", "defshop", "secret sales", "iconix", "pony")):
+            score -= 18
+        if any(signal in text for signal in ("interview", "profile", "roundup", "collaboration", "capsule")):
+            score -= 15
+    elif category == "ambassadors":
+        score += {"explicit": 22, "campaign": 12}.get(item.get("confidence"), 0)
+        if any(signal in text for signal in ("global ambassador", "house ambassador", "new face")):
+            score += 10
+    elif category == "partnerships":
+        if any(signal in text for signal in ("capsule", "limited edition", "limited-edition", "collaboration")):
+            score += 8
+        if any(signal in text for signal in ("roundup", "collaborations to know", "december collaborations")):
+            score -= 40
+    elif category == "castings":
+        if any(signal in text for signal in ("joins cast", "cast in", "set to star", "to star", "toplines", "to play")):
+            score += 12
+        if any(signal in text for signal in ("netflix", "hbo", "apple tv", "amazon", "marvel", "disney", "a24")):
+            score += 5
+    elif category in ("filmProjects", "tvProjects"):
+        if any(signal in text for signal in ("greenlit", "in production", "in development", "ordered", "release date")):
+            score += 12
+        if any(signal in text for signal in ("sequel", "franchise", "limited series", "a24", "netflix", "hbo")):
+            score += 5
+    elif category == "newMusic":
+        if any(signal in text for signal in ("new album", "announces album", "album out", "releases album", "debut album")):
+            score += 22
+        elif any(signal in text for signal in ("new single", "shares new", "drops new", "new song", "out now")):
+            score += 16
+        elif any(signal in text for signal in ("new ep", "music video", "new music")):
+            score += 10
+        if any(signal in text for signal in ("tour", "tour dates", "residency", "concert")):
+            score -= 60
+        if any(signal in text for signal in ("lana del rey", "damon albarn", "justice", "don toliver", "2 chainz", "king gizzard", "the distillers")):
+            score += 8
+    elif category == "tvPremieres":
+        score += min(float(item.get("rating") or 0), 10) * 2
+        if item.get("is_new_series"):
+            score += 6
+        genres = " ".join(item.get("genres") or []).lower()
+        if any(g in genres for g in ("reality", "game show", "talk show")):
+            score -= 100
+        if any(g in genres for g in ("drama", "thriller", "science-fiction", "comedy")):
+            score += 5
+
+    published = item.get("published")
+    if isinstance(published, datetime):
+        age_days = max(0, (datetime.now() - published).days)
+        score += max(0, 4 - age_days * 0.5)
+    return score
+
+
+def _event_score(item):
+    text = _text(item)
+    score = 0.0
+    for points, signals in (
+        (50, ("fashion week", "pitti uomo")),
+        (46, ("oscars", "academy awards", "bafta", "grammy", "emmy", "golden globe")),
+        (42, ("cannes", "venice film", "toronto international", "sundance", "berlinale", "tribeca")),
+        (38, ("met gala", "british fashion awards", "cfda", "lacma")),
+    ):
+        if any(signal in text for signal in signals):
+            score += points
+            break
+    try:
+        dt = datetime.strptime(item.get("date", ""), "%b %d, %Y")
+        days = max(0, (dt - datetime.now()).days)
+        score += max(0, 35 - days / 4)
+    except ValueError:
+        pass
+    return score
 
 
 def _deterministic_fallback(items, category, max_items):
-    """v4.0.6: last-resort selection when Gemini is down. The old fallback
-    returned original_items[:max_items] — raw feed order — which is how QSR
-    campaigns and casting noise leaked into the newsletter whenever Gemini
-    failed. Scores per category; sorted() is stable, so ties keep feed order
-    and behavior is reproducible run-to-run."""
-    def _score(it):
-        s = 0.0
-        src = (it.get("source") or "").lower()
-        s += {"gn ambassadors": 6, "gn campaigns": 5, "wwd": 3,
-              "wwd beauty": 3, "bof": 3, "vogue": 3}.get(src, 0)
-        if category == "ambassadors":
-            s += {"explicit": 4, "campaign": 2}.get(it.get("confidence", ""), 0)
-        if category in ("partnerships", "industryNews"):
-            s += it.get("prestige", 0)
-        text = (it.get("headline") or it.get("title") or "").lower()
-        if any(k in text for k in ("lvmh", "kering", "chanel", "dior",
-                                   "hermès", "hermes", "prada", "gucci",
-                                   "cartier", "tiffany")):
-            s += 3
-        return s
+    print(f"      ↳ deterministic editorial ranking for {category}")
+    scorer = _event_score if category == "industry events" else lambda item: editorial_score(item, category)
+    return sorted(items, key=scorer, reverse=True)[:max_items]
 
-    print(f"      ↳ deterministic fallback for {category}")
-    return sorted(items, key=_score, reverse=True)[:max_items]
+
+def finalize_category(items, category, max_items):
+    """Re-sort after Gemini, cap dominant sources, then backfill if necessary."""
+    ranked = sorted(items, key=lambda item: editorial_score(item, category), reverse=True)
+    cap = _SOURCE_CAPS.get(category)
+    if not cap:
+        return ranked[:max_items]
+    selected, deferred, counts = [], [], {}
+    for item in ranked:
+        source = (item.get("source") or "Unknown").lower()
+        if counts.get(source, 0) < cap:
+            selected.append(item)
+            counts[source] = counts.get(source, 0) + 1
+        else:
+            deferred.append(item)
+        if len(selected) >= max_items:
+            break
+    if len(selected) < max_items:
+        selected_ids = {id(item) for item in selected}
+        selected.extend(item for item in ranked if id(item) not in selected_ids)
+    return selected[:max_items]
+
+
+def build_top_stories(data, max_items=5):
+    """Three business leads plus the best ambassador and partnership stories."""
+    chosen = []
+    quotas = (("industryNews", 3), ("ambassadors", 1), ("partnerships", 1))
+    for category, quota in quotas:
+        ranked = sorted(data.get(category, []), key=lambda item: editorial_score(item, category), reverse=True)
+        for item in ranked[:quota]:
+            lead = dict(item)
+            lead["category_label"] = {"industryNews": "Industry", "ambassadors": "Ambassador", "partnerships": "Partnership"}[category]
+            chosen.append(lead)
+    if len(chosen) < max_items:
+        existing = {item.get("link") or item.get("headline") for item in chosen}
+        for category in ("industryNews", "ambassadors", "partnerships"):
+            for item in sorted(data.get(category, []), key=lambda x: editorial_score(x, category), reverse=True):
+                identity = item.get("link") or item.get("headline")
+                if identity in existing:
+                    continue
+                lead = dict(item)
+                lead["category_label"] = category.replace("News", "").title()
+                chosen.append(lead)
+                existing.add(identity)
+                if len(chosen) >= max_items:
+                    return chosen[:max_items]
+    return chosen[:max_items]
 
 
 class GeminiRanker:
@@ -68,99 +198,36 @@ class GeminiRanker:
         return self._available
 
     def rank(self, items, category, max_items=10):
-        """v4.0.2: max_items is caller-controlled (MAX_ITEMS[category])
-        instead of a hardcoded 10 — industryNews/events legitimately want
-        more items than partnerships, and Gemini previously ignored that."""
         if not items:
             return []
-
+        if not self.is_available():
+            return finalize_category(_deterministic_fallback(items, category, max_items), category, max_items)
         item_lines = []
         for i, item in enumerate(items):
             line = f"[{i}] {item.get('headline', item.get('title', ''))}"
             if item.get("source"):
                 line += f" | Source: {item['source']}"
+            published = item.get("published") or item.get("date")
+            if isinstance(published, datetime):
+                published = published.strftime("%Y-%m-%d")
+            if published:
+                line += f" | Date: {published}"
             if item.get("summary"):
-                line += f" | {item['summary'][:120]}"
+                line += f" | {item['summary'][:160]}"
             item_lines.append(line)
-
-        priority = self._get_priority(category)
-        return _gemini_select(self, item_lines, category, max_items, priority, items)
+        selected = _gemini_select(self, item_lines, category, max_items, self._get_priority(category), items)
+        return finalize_category(selected, category, max_items)
 
     def _get_priority(self, category):
         priorities = {
-            "industryNews": (
-                "PRIORITIZE: 1) C-suite changes, acquisitions, mergers, IPOs, "
-                "restructurings, bankruptcy filings 2) Creative-director appointments "
-                "3) New store openings, flagship launches, pop-ups 4) Earnings, "
-                "revenue results, financial performance 5) Major investment rounds "
-                "6) Layoffs, workforce changes. SKIP: routine product launches, "
-                "minor collabs, casting-only stories, interviews, profiles, "
-                "festival coverage, runway reviews."
-            ),
-            "ambassadors": (
-                "PRIORITIZE: 1) Luxury & prestige brand ambassadors (LVMH, Kering, "
-                "Chanel, Dior, Hermès, Prada, Gucci, Cartier, Tiffany, Bulgari, "
-                "YSL, Balenciaga, Bottega Veneta, Valentino, Celine, Fendi, "
-                "Givenchy, Loewe, Moncler, Burberry, Versace, Armani, Brunello "
-                "Cucinelli, Estée Lauder, Lancôme, Shiseido) 2) Mid-tier brand "
-                "ambassadors (Nike, Adidas, New Balance, Puma, Uniqlo, Gap, Levi's, "
-                "Lacoste, Diesel, Coach, Michael Kors, Kate Spade, Marc Jacobs, "
-                "Tommy Hilfiger, Calvin Klein, Fenty, Savage X Fenty, Rihanna, "
-                "Puma, Adidas, Nike) 3) High-profile celebrity campaigns "
-                "4) Global/house ambassador announcements. SKIP: routine product "
-                "launches without ambassador, minor collabs, casting-only stories, "
-                "interviews, profiles, festival coverage, runway reviews, "
-                "executive appointments, people-moves, store openings."
-            ),
-            "partnerships": (
-                "PRIORITIZE: 1) Luxury brand collabs (LVMH, Kering, Chanel, Dior, "
-                "Hermès, Prada, Gucci, Cartier, Tiffany, Bulgari, YSL, Balenciaga, "
-                "Bottega Veneta, Valentino, Celine, Fendi, Givenchy, Loewe, Moncler, "
-                "Burberry, Versace, Armani, Brunello Cucinelli) 2) Mid-tier brand "
-                "collabs (Nike, Adidas, New Balance, Puma, Uniqlo, Gap, Levi's, "
-                "Lacoste, Diesel, Coach, Michael Kors, Kate Spade, Marc Jacobs, "
-                "Tommy Hilfiger, Calvin Klein, Fenty, Savage X Fenty) 3) Celebrity "
-                "x brand capsule collections 4) Limited-edition drops with cultural "
-                "significance. SKIP: routine product launches, minor collabs, "
-                "casting-only stories, interviews, profiles, festival coverage, "
-                "runway reviews, executive appointments, people-moves, store openings."
-            ),
-            "castings": (
-                "PRIORITIZE: 1) A-list talent in major projects 2) Prestige TV/streaming "
-                "series 3) Major studio films 4) Notable director attachments "
-                "5) High-profile replacements. SKIP: minor roles, background casting, "
-                "commercials, music videos, reality TV, web series, student films."
-            ),
-            "filmProjects": (
-                "PRIORITIZE: 1) Major studio productions 2) Prestige indie films "
-                "3) Notable director projects 4) Franchise entries 5) Biopics of "
-                "significant figures. SKIP: minor indie projects, student films, "
-                "short films, direct-to-streaming without notable talent."
-            ),
-            "tvProjects": (
-                "PRIORITIZE: 1) Major streaming platform series 2) Prestige cable "
-                "shows 3) Notable creator attachments 4) Franchise/sequel series "
-                "5) Limited series with A-list talent. SKIP: reality TV, game shows, "
-                "talk shows, minor web series, pilots without notable attachments."
-            ),
-            "inTheaters": (
-                "PRIORITIZE: 1) Major studio releases 2) Prestige indie films "
-                "3) Notable director projects 4) Franchise entries 5) Films with "
-                "significant cultural buzz. SKIP: minor releases, direct-to-video, "
-                "films with limited theatrical runs."
-            ),
-            "newMusic": (
-                "PRIORITIZE: 1) Major artist album releases 2) Notable single drops "
-                "3) World/arena tour announcements 4) Residency announcements "
-                "5) Significant music video releases. SKIP: minor indie releases, "
-                "local shows, club performances, mixtapes without notable artists."
-            ),
-            "tvPremieres": (
-                "PRIORITIZE: 1) Major streaming platform premieres 2) Prestige cable "
-                "premieres 3) Notable creator-driven series 4) Franchise/sequel "
-                "premieres 5) Limited series with A-list talent. SKIP: reality TV, "
-                "game shows, talk shows, minor web series."
-            ),
+            "industryNews": "PRIORITIZE C-suite changes, acquisitions, restructurings, luxury-group strategy, creative-director appointments and major financial results. Demote store activity, installations, collaborations, interviews, profiles and peripheral retail stories.",
+            "ambassadors": "PRIORITIZE only newly announced luxury/prestige ambassador appointments and new celebrity campaigns. SKIP retrospectives, style roundups, interviews, vintage edits, executive appointments and mere brand mentions.",
+            "partnerships": "PRIORITIZE individual, newly announced luxury or culturally significant collaborations. SKIP roundups, interviews, ambassador appointments, earnings stories and routine product launches.",
+            "castings": "PRIORITIZE confirmed A-list casting in major films and prestige series. SKIP corporate promotions, interviews, panels, controversies, screenplay stories, reality TV and commercials.",
+            "filmProjects": "PRIORITIZE major studio and prestige films newly greenlit, financed, scheduled or entering production. SKIP casting-only stories, interviews, reviews and promotional panels.",
+            "tvProjects": "PRIORITIZE major streaming/prestige series newly ordered, developed or entering production. SKIP casting-only stories, reality TV, interviews and promotional panels.",
+            "newMusic": "PRIORITIZE major album, EP, single and song releases from the last seven days. SKIP tour dates, residencies, concerts, playlists and retrospective music coverage.",
+            "tvPremieres": "PRIORITIZE notable scripted streaming and prestige cable premieres. SKIP reality TV, game shows, talk shows, minor web series and metadata artefacts.",
         }
         return priorities.get(category, "")
 
@@ -168,37 +235,20 @@ class GeminiRanker:
 def _gemini_select(ranker, item_lines, category, max_items, priority, original_items):
     if not item_lines:
         return []
-
-    prompt = f"""You are curating VIP & Industry News for a high-end fashion and entertainment newsletter.
-
-Category: {category}
-
-Here are the candidate items (each line is [index] headline | source | summary):
-
+    prompt = f"""You are curating VIP & Industry News for luxury marketing and communications leaders.
+Current date: {datetime.now().strftime('%Y-%m-%d')}. Category: {category}.
+Candidates are [index] headline | source | publication date | summary.
 {chr(10).join(item_lines)}
-
 {priority}
-
-Please select the TOP {max_items} most newsworthy items for this category.
-Return ONLY a comma-separated list of the selected indices (e.g., "0, 3, 5, 7").
-If fewer than {max_items} items are truly newsworthy, return fewer indices.
-Do not include any explanation or commentary."""
-
-    # v4.0.4: retry transient failures. The 2026-11-16 run logged four 503s
-    # in one burst ("high demand") and every category silently fell back to
-    # unranked first-N items. Gemini spikes are short-lived, so we retry
-    # with exponential backoff (5s → 10s → 20s, honoring Retry-After when
-    # provided) before giving up. Worst-case added latency ≈ 35s.
+Select the TOP {max_items} most newsworthy items. Prefer current-week announcements and reject old or misclassified items.
+Return ONLY a comma-separated list of unique indices. Return fewer only when fewer items genuinely qualify."""
     resp = None
     for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:
             resp = requests.post(
                 f"{ranker.base}/{ranker.model}:generateContent?key={ranker.api_key}",
-                json={"contents": [{"parts": [{"text": prompt}]}]},
-                timeout=60,
-            )
+                json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=60)
         except requests.RequestException as e:
-            # Network-level failure (DNS, timeout, reset) — also retriable.
             if attempt < _MAX_ATTEMPTS:
                 delay = min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
                 print(f"      ⚠️ Gemini request error for {category} (attempt {attempt}/{_MAX_ATTEMPTS}): {e} — retrying in {delay}s")
@@ -206,32 +256,36 @@ Do not include any explanation or commentary."""
                 continue
             print(f"      ⚠️ Gemini ranking error for {category}: {e}")
             return _deterministic_fallback(original_items, category, max_items)
-
         if resp.status_code == 200:
             break
-
         if resp.status_code in _RETRIABLE_STATUS and attempt < _MAX_ATTEMPTS:
             retry_after = resp.headers.get("Retry-After", "").strip()
-            delay = int(retry_after) if retry_after.isdigit() else \
-                min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
+            delay = int(retry_after) if retry_after.isdigit() else min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
             print(f"      ⚠️ Gemini API error {resp.status_code} for {category} (attempt {attempt}/{_MAX_ATTEMPTS}) — retrying in {delay}s")
             time.sleep(delay)
         else:
             print(f"      ⚠️ Gemini API error {resp.status_code}: {resp.text[:200]}")
             return _deterministic_fallback(original_items, category, max_items)
     else:
-        # Loop exhausted without a 200 (only reachable if the last response
-        # was retriable but we were out of attempts — the in-loop branch
-        # already returned for that case, so this is a safety net).
         return _deterministic_fallback(original_items, category, max_items)
-
     try:
         text = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
     except (ValueError, IndexError, KeyError, AttributeError) as e:
         print(f"      ⚠️ Gemini response parse error for {category}: {e}")
         return _deterministic_fallback(original_items, category, max_items)
-
-    indices = [int(x.strip()) for x in re.findall(r"\b\d+\b", text) if int(x.strip()) < len(original_items)]
-    selected = [original_items[i] for i in indices]
-    print(f"      ✓ Gemini selected {len(selected)}/{len(original_items)} for {category}")
+    indices = []
+    for value in re.findall(r"\b\d+\b", text):
+        index = int(value)
+        if index < len(original_items) and index not in indices:
+            indices.append(index)
+    selected = [original_items[i] for i in indices[:max_items]]
+    if len(selected) < max_items:
+        selected_ids = {id(item) for item in selected}
+        for item in _deterministic_fallback(original_items, category, len(original_items)):
+            if id(item) not in selected_ids:
+                selected.append(item)
+                selected_ids.add(id(item))
+            if len(selected) >= max_items:
+                break
+    print(f"      ✓ Gemini selected {len(indices)}; {len(selected)} retained for {category}")
     return selected

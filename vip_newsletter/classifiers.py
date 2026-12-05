@@ -1,34 +1,15 @@
 #!/usr/bin/env python3
-"""
-VIP Newsletter — Content Classifiers & Formatters
-v4.0: Extracted from monolithic v3.36.
-v4.0.2: industryNews now actually routes (empty classifier dict previously
-made _passes_classifier always return False, so the section was always empty);
-_clean_headline is now applied to every formatted item; extracted ambassador
-brands are validated with valid_ambassador_brand so noise like "A New" or a
-lone first name no longer renders as a "brand".
-v4.0.3: strip_html is applied to titles/summaries at format time, so feeds
-that ship raw markup (Drapers) no longer leak literal <p>/<a> tags into the
-email — including for legacy cached entries.
-v4.0.6: mass-market blocklist for ambassadors & partnerships — Stratégies/
-La Réclame cover mainstream campaigns (Burger King x Didier Deschamps, Nov 28
-issue) that must never reach the prestige sections, Gemini outage or not.
-"""
+"""Editorial routing, strict category gates and content formatting."""
 import re
 from .config import (
-    CLASSIFIERS, ENTERTAINMENT_SOURCES, NON_ENTERTAINMENT_CATEGORIES,
-    SOURCE_CATEGORY_RESTRICTIONS, HARD_NEWS_SIGNALS, classify_news_hardness,
-    partnership_prestige, looks_like_explicit_ambassador,
+    CLASSIFIERS, ENTERTAINMENT_SOURCES, RSS_SOURCES, CATEGORY_MAP,
+    classify_news_hardness, partnership_prestige, looks_like_explicit_ambassador,
     looks_like_ambassador_campaign, _clean_headline, is_job_listing,
-    _clean_gn_summary, escape_rss, strip_html,
+    escape_rss, strip_html,
 )
 from .dedup import is_near_duplicate, _dedup_text
+from .cache import get_sent_story_keys, is_item_fresh
 
-
-# v4.0.6: mass-market / QSR / value-retail blocklist. Applied ONLY to
-# ambassadors & partnerships (the prestige sections) — industryNews keeps
-# covering mass retail via Drapers etc. This is a hard gate that holds even
-# when Gemini is down and the deterministic fallback picks the pool.
 MASS_MARKET_BLOCKLIST = (
     "burger king", "mcdonald", "kfc", "taco bell", "wendy's", "subway",
     "pizza hut", "domino's", "five guys", "lidl", "aldi", "primark",
@@ -37,30 +18,137 @@ MASS_MARKET_BLOCKLIST = (
     "leclerc", "système u", "systeme u", "sports direct", "cdiscount",
 )
 
+_NON_NEWS_SIGNALS = (
+    "interview", "q&a", "in conversation", "talks about", "reflects on",
+    "opens up about", "speaks with", "on working with", "on his career",
+    "on her career", "best looks", "best celine looks", "style evolution",
+    "fashion moments", "style file", "retrospective", "how jin wears",
+    "how to wear", "wears fred", "vintage selection", "roundup",
+    "december collaborations", "collaborations to know", "gift guide",
+)
+_ENTERTAINMENT_NOISE = _NON_NEWS_SIGNALS + (
+    "apologizes", "apologises", "apology", "screenplay", "script page",
+    "ccxp", "comic-con panel", "watch the panel", "studio promotions",
+    "executive promotions", "named president", "names president", "promoted to",
+)
+_BUSINESS_SIGNALS = (
+    "acquires", "acquisition", "merger", "majority stake", "takeover bid",
+    "ipo", "bankruptcy", "restructuring", "earnings", "revenue", "results",
+    "names ceo", "named ceo", "appoints ceo", "appointed ceo", "new ceo",
+    "chief executive", "creative director", "artistic director", "steps down",
+    "resigns", "leaves", "departs", "to lead", "to head", "named president",
+    "names president", "chief marketing", "chief communications", "new division",
+    "luxury division", "managing director", "general manager",
+)
+_AMBASSADOR_ACTIONS = (
+    "names", "named", "appoints", "appointed", "joins", "becomes", "welcomes",
+    "signs", "signed", "taps", "tapped", "fronts", "stars in", "new face",
+    "new ambassador", "new global ambassador", "new house ambassador",
+    "new campaign", "campaign starring", "campaign star", "debut campaign",
+    "nouvelle égérie", "nouvel ambassadeur", "devient l'égérie",
+)
+_PARTNERSHIP_SIGNALS = (
+    "collaborat", "capsule", "co-branded", "co-designed", "teams up",
+    "joins forces", "partners with", "partnership with", "links up",
+    "limited-edition", "limited edition", " x ", " × ", " x", "× ",
+)
+_CASTING_SIGNALS = (
+    "cast in", "joins cast", "joins the cast", "set to star", "to star in",
+    "lands role", "to play", "cast as", "to portray", "toplines", "boards",
+    "boarded", "joins ", "added to cast", "cast additions", "reprises role",
+    "returns for", "returning to", "to direct", "to produce",
+)
+_PROJECT_SIGNALS = (
+    "greenlit", "in development", "in production", "starts filming",
+    "begins filming", "wraps production", "release date", "sets premiere",
+    "ordered", "series order", "adaptation", "sequel", "prequel", "reboot",
+    "spinoff", "feature film", "biopic", "picked up",
+)
+
 
 def _passes_classifier(text_lower, classifier):
     if not text_lower:
         return False
-    keywords = classifier.get("keywords", [])
-    exclude = classifier.get("exclude", [])
-    must_have = classifier.get("must_have", [])
-
-    if any(exc in text_lower for exc in exclude):
+    if any(exc in text_lower for exc in classifier.get("exclude", [])):
         return False
+    must_have = classifier.get("must_have", [])
     if must_have and not any(mh in text_lower for mh in must_have):
         return False
-    return any(kw in text_lower for kw in keywords)
+    return any(kw in text_lower for kw in classifier.get("keywords", []))
+
+
+def _clean_summary(summary, title, source=""):
+    text = strip_html(summary)
+    title_plain = strip_html(title).strip()
+    if title_plain and text.lower().startswith(title_plain.lower()):
+        text = text[len(title_plain):].lstrip(" \t\r\n:-–—|")
+    for boilerplate in (
+        "The World’s Fashion Business News", "The World's Fashion Business News",
+        "The post appeared first on", "Read more →", "Read more",
+    ):
+        text = text.replace(boilerplate, " ")
+    if source:
+        text = re.sub(rf"\s*[-–—|]?\s*{re.escape(source)}\s*$", "", text, flags=re.I)
+    text = re.sub(r"\s+", " ", text).strip(" :-–—|")
+    norm = lambda s: re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+    if not text or (title_plain and norm(text) == norm(title_plain)):
+        return ""
+    if title_plain and norm(text).startswith(norm(title_plain)) and len(text) - len(title_plain) < 35:
+        return ""
+    return text[:360].strip()
+
+
+def _is_non_news(text):
+    return any(signal in text for signal in _NON_NEWS_SIGNALS)
+
+
+def _is_partnership(text):
+    return any(signal in text for signal in _PARTNERSHIP_SIGNALS) and not _is_non_news(text)
+
+
+def _is_ambassador_announcement(text):
+    if _is_non_news(text):
+        return False
+    has_role = looks_like_explicit_ambassador(text) or looks_like_ambassador_campaign(text)
+    return has_role and any(action in text for action in _AMBASSADOR_ACTIONS)
+
+
+def _route_lifestyle_category(text, target):
+    """Business news wins; then explicit appointments; then collaborations."""
+    if any(signal in text for signal in _BUSINESS_SIGNALS):
+        return "industryNews"
+    if _is_ambassador_announcement(text):
+        return "ambassadors"
+    if _is_partnership(text):
+        return "partnerships"
+    return target
+
+
+def _route_entertainment_category(text, target, source):
+    if any(signal in text for signal in _ENTERTAINMENT_NOISE):
+        return None
+    is_casting = any(signal in text for signal in _CASTING_SIGNALS)
+    is_project = any(signal in text for signal in _PROJECT_SIGNALS)
+    if is_casting:
+        return "castings"
+    if is_project:
+        if target == "castings":
+            return "tvProjects" if "tv" in source.lower() or "series" in text else "filmProjects"
+        return target
+    return None
 
 
 def _format_industry_news(item):
-    title = item.get("title", "")
-    summary = item.get("summary", "")
+    title, summary = item.get("title", ""), item.get("summary", "")
     text_lower = f"{title} {summary}".lower()
-
     if is_job_listing(title, summary):
         return None
-
+    if _is_non_news(text_lower) and not any(s in text_lower for s in _BUSINESS_SIGNALS):
+        return None
     hardness = classify_news_hardness(text_lower)
+    if any(s in text_lower for s in ("pop-up", "installation", "selfridges takeover", "exhibition", "content series")) \
+            and not any(s in text_lower for s in _BUSINESS_SIGNALS):
+        hardness = "soft"
     prestige = 0
     if hardness == "hard":
         prestige = 3 if any(b in text_lower for b in {
@@ -69,113 +157,58 @@ def _format_industry_news(item):
             "balenciaga", "bottega veneta", "valentino", "celine", "fendi",
             "givenchy", "loewe", "moncler", "burberry", "versace", "armani",
         }) else 2
-
-    return {
-        "headline": escape_rss(title),
-        "summary": escape_rss(summary),
-        "link": item.get("link", ""),
-        "source": item.get("source", ""),
-        "hardness": hardness,
-        "prestige": prestige,
-    }
+    return {"headline": escape_rss(title), "summary": escape_rss(_clean_summary(summary, title, item.get("source", ""))),
+            "link": item.get("link", ""), "source": item.get("source", ""),
+            "hardness": hardness, "prestige": prestige}
 
 
 def _extract_ambassador(item):
-    title = item.get("title", "")
-    summary = item.get("summary", "")
+    title, summary = item.get("title", ""), item.get("summary", "")
     text_lower = f"{title} {summary}".lower()
-
-    if is_job_listing(title, summary):
+    if is_job_listing(title, summary) or not _is_ambassador_announcement(text_lower):
         return None
-
-    brand = ""
-    talent = ""
-
-    brand_match = re.search(r'(?:for|with|of|at)\s+([A-Z][A-Za-z0-9\s&\'\.]+?)(?:\s+as|\s+campaign|$)', title)
-    if brand_match:
-        brand = brand_match.group(1).strip()
-
-    # v4.0.2: only keep the extracted brand if it looks like a real brand
-    # name. Previously anything regex-matched ("The", "A New", "His") was
-    # rendered as the ambassador's brand.
-    if not valid_ambassador_brand(brand):
-        brand = ""
-
-    talent_match = re.search(r'^([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)', title)
-    if talent_match:
-        talent = talent_match.group(1).strip()
-
-    if looks_like_explicit_ambassador(text_lower):
-        confidence = "explicit"
-    elif looks_like_ambassador_campaign(text_lower):
-        confidence = "campaign"
-    else:
-        confidence = "weak"
-
-    return {
-        "headline": escape_rss(title),
-        "summary": escape_rss(summary),
-        "link": item.get("link", ""),
-        "source": item.get("source", ""),
-        "talent": escape_rss(talent),
-        "brand": escape_rss(brand),
-        "confidence": confidence,
-    }
+    confidence = "explicit" if looks_like_explicit_ambassador(text_lower) else "campaign"
+    return {"headline": escape_rss(title), "summary": escape_rss(_clean_summary(summary, title, item.get("source", ""))),
+            "link": item.get("link", ""), "source": item.get("source", ""),
+            "talent": "", "brand": "", "confidence": confidence,
+            "prestige": partnership_prestige(text_lower)}
 
 
 def _extract_partnership(item):
-    title = item.get("title", "")
-    summary = item.get("summary", "")
+    title, summary = item.get("title", ""), item.get("summary", "")
     text_lower = f"{title} {summary}".lower()
-
-    if is_job_listing(title, summary):
+    if is_job_listing(title, summary) or not _is_partnership(text_lower):
         return None
-
-    prestige = partnership_prestige(text_lower)
-
-    return {
-        "headline": escape_rss(title),
-        "summary": escape_rss(summary),
-        "link": item.get("link", ""),
-        "source": item.get("source", ""),
-        "prestige": prestige,
-    }
+    return {"headline": escape_rss(title), "summary": escape_rss(_clean_summary(summary, title, item.get("source", ""))),
+            "link": item.get("link", ""), "source": item.get("source", ""),
+            "prestige": partnership_prestige(text_lower)}
 
 
 def _format_item(item, category):
-    # v4.0.2: normalize headlines (drop "EXCLUSIVE:" / trailing "(Exclusive)",
-    # repair ",X" spacing). v4.0.3: drop any raw HTML markup from feeds like
-    # Drapers before re-escaping (strip_html handles entities, so already
-    # cached escaped entries are repaired too). Both are no-ops on clean text.
     item = dict(item)
     item["title"] = _clean_headline(strip_html(item.get("title", ""))) or item.get("title", "")
     item["summary"] = strip_html(item.get("summary", ""))
-
     if category == "industryNews":
-        return _format_industry_news(item)
+        formatted = _format_industry_news(item)
     elif category == "ambassadors":
-        return _extract_ambassador(item)
+        formatted = _extract_ambassador(item)
     elif category == "partnerships":
-        return _extract_partnership(item)
+        formatted = _extract_partnership(item)
     elif category in ("castings", "filmProjects", "tvProjects"):
-        return {
-            "headline": escape_rss(item.get("title", "")),
-            "summary": escape_rss(item.get("summary", "")),
-            "link": item.get("link", ""),
-            "source": item.get("source", ""),
-        }
-    return None
+        formatted = {"headline": escape_rss(item.get("title", "")),
+                     "summary": escape_rss(_clean_summary(item.get("summary", ""), item.get("title", ""), item.get("source", ""))),
+                     "link": item.get("link", ""), "source": item.get("source", "")}
+    else:
+        return None
+    if formatted:
+        formatted["published"] = item.get("published")
+        formatted["first_seen"] = item.get("first_seen")
+    return formatted
 
 
-def _is_duplicate(new_item, existing_items, category):
+def _is_duplicate(new_item, existing_items, category=None):
     new_text = _dedup_text(new_item)
-    if not new_text:
-        return False
-
-    for existing in existing_items:
-        if is_near_duplicate(new_text, _dedup_text(existing)):
-            return True
-    return False
+    return bool(new_text) and any(is_near_duplicate(new_text, _dedup_text(existing)) for existing in existing_items)
 
 
 def apply_limits(items, max_count):
@@ -183,11 +216,8 @@ def apply_limits(items, max_count):
 
 
 def apply_industry_news_tier(items):
-    hard = [i for i in items if i.get("hardness") == "hard"]
-    soft = [i for i in items if i.get("hardness") != "hard"]
-    hard_sorted = sorted(hard, key=lambda x: x.get("prestige", 0), reverse=True)
-    soft_sorted = sorted(soft, key=lambda x: x.get("prestige", 0), reverse=True)
-    return hard_sorted + soft_sorted
+    from .ranking import editorial_score
+    return sorted(items, key=lambda item: editorial_score(item, "industryNews"), reverse=True)
 
 
 def valid_ambassador_brand(brand):
@@ -196,68 +226,94 @@ def valid_ambassador_brand(brand):
     trivial = {"the", "a", "an", "new", "old", "big", "small", "his", "her",
                "first", "latest", "global", "official"}
     words = {w.strip(".'’").lower() for w in brand.split() if w.strip(".'’")}
-    # reject single trivial words AND phrases made only of trivial words
-    # ("A New Fragrance Campaign" used to extract brand = "A New")
-    if not words or words <= trivial:
-        return False
-    return True
+    return bool(words) and not words <= trivial
 
 
-def categorize_content(raw_items):
-    from .config import RSS_SOURCES, CATEGORY_MAP
+def categorize_content(raw_items, now=None, sent_keys=None):
+    """Categorize each story once, globally, inside the weekly freshness window."""
     categorized = {cat: [] for cat in CATEGORY_MAP.values()}
-    categorized["events"] = []
-    categorized["inTheaters"] = []
-    categorized["newMusic"] = []
-    categorized["tvPremieres"] = []
+    categorized.update({"events": [], "inTheaters": [], "newMusic": [], "tvPremieres": []})
+    sent_keys = get_sent_story_keys() if sent_keys is None else sent_keys
+    seen_items = []
+    seen_categories = {}
+    stats = {"stale": 0, "sent": 0, "duplicates": 0, "rejected": 0, "grouped": 0}
 
     for item in raw_items:
-        title = item.get("title", "")
-        summary = item.get("summary", "")
+        title, summary = item.get("title", ""), item.get("summary", "")
         source = item.get("source", "")
         text_lower = f"{title} {summary}".lower()
-
         if is_job_listing(title, summary):
+            continue
+        if not is_item_fresh(item, now=now):
+            stats["stale"] += 1
             continue
 
         assigned = False
-        for feed_key, target_cat in CATEGORY_MAP.items():
+        for feed_key, original_cat in CATEGORY_MAP.items():
             if assigned:
                 break
-            for src_def in RSS_SOURCES.get(feed_key, []):
-                if src_def["source"] == source:
-                    # v4.0.6: mass-market blocklist for the prestige
-                    # sections. Stratégies/La Réclame cover mainstream
-                    # campaigns that must never reach ambassadors/
-                    # partnerships — Gemini used to filter them, but any
-                    # outage or fallback let them straight through.
-                    if target_cat in ("ambassadors", "partnerships") and \
-                            any(p in text_lower for p in MASS_MARKET_BLOCKLIST):
-                        break
-                    # v4.0.2 FIX: CLASSIFIERS has no "industryNews" key, so
-                    # _passes_classifier(text, {}) always returned False and
-                    # the Industry News section was permanently empty. The
-                    # industry feeds are already curated at the source level
-                    # (RSS_SOURCES routing), so curated industry items pass
-                    # unconditionally — the job filter above still applies.
-                    if target_cat == "industryNews":
-                        passes = True
-                    else:
-                        passes = _passes_classifier(text_lower, CLASSIFIERS.get(target_cat, {}))
-                    if passes:
-                        formatted = _format_item(item, target_cat)
-                        if formatted and not _is_duplicate(formatted, categorized[target_cat], target_cat):
-                            categorized[target_cat].append(formatted)
-                            assigned = True
-                    break
+            if not any(src["source"] == source for src in RSS_SOURCES.get(feed_key, [])):
+                continue
+            if original_cat in ("industryNews", "ambassadors", "partnerships"):
+                target_cat = _route_lifestyle_category(text_lower, original_cat)
+            else:
+                target_cat = _route_entertainment_category(text_lower, original_cat, source)
+            if not target_cat:
+                stats["rejected"] += 1
+                continue
+            if target_cat in ("ambassadors", "partnerships") and any(p in text_lower for p in MASS_MARKET_BLOCKLIST):
+                stats["rejected"] += 1
+                continue
+            if target_cat == "industryNews":
+                passes = True
+            else:
+                passes = _passes_classifier(text_lower, CLASSIFIERS.get(target_cat, {}))
+            if not passes:
+                continue
+            formatted = _format_item(item, target_cat)
+            if not formatted:
+                stats["rejected"] += 1
+                continue
+            from .cache import story_key
+            if story_key(formatted) in sent_keys:
+                stats["sent"] += 1
+                assigned = True
+                break
+            if _is_duplicate(formatted, seen_items, target_cat):
+                stats["duplicates"] += 1
+                existing = next((old for old in seen_items
+                                 if is_near_duplicate(_dedup_text(formatted), _dedup_text(old))), None)
+                # Two different talents joining one project are related news,
+                # not a duplicate. Keep one project entry with both announcements.
+                if existing is not None and seen_categories.get(id(existing)) == target_cat \
+                        and target_cat in ("castings", "filmProjects", "tvProjects"):
+                    split = re.compile(r"\s+(?:joins|boards|cast in|set to star|to star|toplines|to direct|to produce)\s+", re.I)
+                    old_subject = split.split(existing.get("headline", ""), maxsplit=1)[0]
+                    new_subject = split.split(formatted.get("headline", ""), maxsplit=1)[0]
+                    if old_subject and new_subject and old_subject.lower() != new_subject.lower():
+                        existing.setdefault("related_items", []).append(formatted)
+                        stats["grouped"] += 1
+                assigned = True
+                break
+            categorized[target_cat].append(formatted)
+            seen_items.append(formatted)
+            seen_categories[id(formatted)] = target_cat
+            assigned = True
 
         if not assigned and source in ENTERTAINMENT_SOURCES:
             for ent_cat in ("castings", "filmProjects", "tvProjects"):
-                if _passes_classifier(text_lower, CLASSIFIERS.get(ent_cat, {})):
-                    formatted = _format_item(item, ent_cat)
-                    if formatted and not _is_duplicate(formatted, categorized[ent_cat], ent_cat):
+                target_cat = _route_entertainment_category(text_lower, ent_cat, source)
+                if target_cat != ent_cat or not _passes_classifier(text_lower, CLASSIFIERS.get(ent_cat, {})):
+                    continue
+                formatted = _format_item(item, ent_cat)
+                if formatted and not _is_duplicate(formatted, seen_items, ent_cat):
+                    from .cache import story_key
+                    if story_key(formatted) not in sent_keys:
                         categorized[ent_cat].append(formatted)
+                        seen_items.append(formatted)
+                        seen_categories[id(formatted)] = ent_cat
                         assigned = True
-                    break
+                        break
 
+    print("   🧹 Editorial gates: " + ", ".join(f"{k}={v}" for k, v in stats.items()))
     return categorized

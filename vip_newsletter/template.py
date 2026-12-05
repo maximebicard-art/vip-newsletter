@@ -23,7 +23,7 @@ def generate_plain_text(data):
     ]
 
     sections = [
-        ("EVENTS", "events"),
+        ("TO NOTE THIS WEEK", "topStories"),
         ("INDUSTRY NEWS", "industryNews"),
         ("AMBASSADORS", "ambassadors"),
         ("PARTNERSHIPS", "partnerships"),
@@ -33,6 +33,7 @@ def generate_plain_text(data):
         ("IN THEATERS", "inTheaters"),
         ("NEW MUSIC", "newMusic"),
         ("TV PREMIERES", "tvPremieres"),
+        ("EVENTS", "events"),
     ]
 
     for label, key in sections:
@@ -50,6 +51,10 @@ def generate_plain_text(data):
                 lines.append(f"  Source: {source}")
             if link:
                 lines.append(f"  {link}")
+            for related in item.get("related_items", []):
+                lines.append(f"  Also: {related.get('headline', '')}")
+                if related.get("link"):
+                    lines.append(f"  {related['link']}")
             lines.append("")
 
     return "\n".join(lines)

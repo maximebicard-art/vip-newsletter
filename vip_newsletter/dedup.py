@@ -17,7 +17,7 @@ _DEDUP_STOPWORDS = {
 _DEDUP_TOPIC_WORDS = {
     "campaign", "collection", "ambassador", "collab", "collaboration",
     "capsule", "launch", "show", "trailer", "season", "cast", "casts",
-    "joins", "appearance", "debut", "premiere", "partnership", "boutique",
+    "joins", "join", "appearance", "debut", "premiere", "partnership", "boutique",
     "acquires", "acquisition", "appointed", "names", "voice", "role",
     "leak", "leaks", "bootleg", "piracy",
 }
