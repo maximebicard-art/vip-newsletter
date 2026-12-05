@@ -144,9 +144,20 @@ class TestTemplateRendering(unittest.TestCase):
         }]})
         wrapper_style = html.split('<div class="email-wrapper" style="', 1)[1].split('"', 1)[0]
         self.assertIn("font-family: Arial, Helvetica, sans-serif", wrapper_style)
-        self.assertIn("1 · Industry · BoF", html)
+        self.assertIn("Industry · BoF", html)
+        self.assertIn('width="36"', html)
+        self.assertNotIn("1 · Industry · BoF", html)
         self.assertNotIn("A long summary that must not be truncated", html)
         self.assertIn('role="presentation"', html)
+
+    def test_industry_news_drops_noisy_feed_summaries(self):
+        html = self._render({"industryNews": [{
+            "headline": "Louis Vuitton Names Damien Bertrand CEO",
+            "summary": "Summary LVMH has officially appointed Damien Bertrand.",
+            "source": "Hypebeast",
+        }]})
+        self.assertIn("Louis Vuitton Names Damien Bertrand CEO", html)
+        self.assertNotIn("Summary LVMH", html)
 
     def test_no_empty_strong_tags(self):
         html = self._render({"castings": [{"headline": "Some Casting", "summary": "", "link": "", "source": ""}]})
@@ -297,6 +308,40 @@ class TestEditorialRebuild(unittest.TestCase):
         self.assertNotIn(capsule["headline"], headlines)
         self.assertGreater(editorial_score(louis_vuitton, "industryNews"), editorial_score(jupiter, "industryNews"))
         self.assertGreater(editorial_score(skims, "industryNews"), editorial_score(jupiter, "industryNews"))
+
+    def test_third_real_email_removes_skims_roundup_duplicate(self):
+        from vip_newsletter.ranking import build_top_stories
+        direct = self.raw("Skims names first-ever chief marketing officer", source="FashionNetwork")
+        roundup = self.raw(
+            "Skims CMO, McQueen creative director and more: this week’s fashion retail people moves",
+            "Drapers Skims CMO, McQueen creative director and more: this week’s fashion retail people moves",
+            source="Drapers",
+        )
+        categorized = self.categorize([direct, roundup])
+        headlines = [item["headline"] for item in categorized["industryNews"]]
+        self.assertIn(direct["title"], headlines)
+        self.assertNotIn(roundup["title"], headlines)
+        # Defense in depth: even a roundup arriving from a later selection stage cannot be a lead.
+        direct_item = {"headline": direct["title"], "source": "FashionNetwork", "prestige": 2}
+        roundup_item = {"headline": roundup["title"], "source": "Drapers", "prestige": 2}
+        top = build_top_stories({"industryNews": [direct_item, roundup_item]})
+        self.assertNotIn(roundup["title"], [item["headline"] for item in top])
+
+    def test_top_stories_are_not_repeated_in_detailed_sections(self):
+        from vip_newsletter.ranking import remove_top_story_repeats
+        lead = {"headline": "Louis Vuitton Names Damien Bertrand CEO", "link": "https://example.com/lv"}
+        ambassador = {"headline": "Dior names Sabrina Carpenter as global ambassador", "link": "https://example.com/dior"}
+        other = {"headline": "Caleres Q3 earnings rise as brand portfolio sales grow", "link": "https://example.com/caleres"}
+        data = {
+            "topStories": [lead, ambassador],
+            "industryNews": [lead, other],
+            "ambassadors": [ambassador],
+            "partnerships": [],
+        }
+        remove_top_story_repeats(data)
+        self.assertEqual(data["industryNews"], [other])
+        self.assertEqual(data["ambassadors"], [])
+        self.assertEqual(len(data["topStories"]), 2)
 
     def test_music_release_outranks_tour(self):
         from vip_newsletter.ranking import editorial_score

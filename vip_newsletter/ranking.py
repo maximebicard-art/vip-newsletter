@@ -64,6 +64,14 @@ def _is_global_flagship_ceo(text):
     return any(re.search(rf"\b{re.escape(brand)}\b", text) for brand in _GLOBAL_FLAGSHIP_BRANDS)
 
 
+def _is_roundup_item(item):
+    """Roundups recycle several announcements and must not compete with the originals."""
+    return any(signal in _text(item) for signal in (
+        "people moves", "this week's fashion retail", "this week’s fashion retail",
+        "roundup", "collaborations to know", "december collaborations",
+    ))
+
+
 def _is_major_partnership_lead(item):
     """Seasonal capsules and routine product drops are never opening-story material."""
     text = _text(item)
@@ -219,7 +227,7 @@ def build_top_stories(data, max_items=5):
     minimum_scores = {"industryNews": float("-inf"), "ambassadors": 25, "partnerships": 20}
     ranked = {
         category: sorted(
-            data.get(category, []),
+            (item for item in data.get(category, []) if not _is_roundup_item(item)),
             key=lambda item: editorial_score(item, category),
             reverse=True,
         )
@@ -270,6 +278,27 @@ def build_top_stories(data, max_items=5):
         lead["category_label"] = labels[category]
         leads.append(lead)
     return leads
+
+
+def remove_top_story_repeats(data):
+    """Show each lead once; the detailed sections contain only additional stories."""
+    leads = data.get("topStories", [])
+    lead_links = {item.get("link") for item in leads if item.get("link")}
+    lead_headlines = {
+        re.sub(r"\s+", " ", (item.get("headline") or "").strip().lower())
+        for item in leads if item.get("headline")
+    }
+    for category in ("industryNews", "ambassadors", "partnerships"):
+        kept = []
+        for item in data.get(category, []):
+            headline = re.sub(r"\s+", " ", (item.get("headline") or "").strip().lower())
+            if _is_roundup_item(item):
+                continue
+            if (item.get("link") and item.get("link") in lead_links) or headline in lead_headlines:
+                continue
+            kept.append(item)
+        data[category] = kept
+    return data
 
 
 class GeminiRanker:

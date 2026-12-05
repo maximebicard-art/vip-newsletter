@@ -25,6 +25,7 @@ _NON_NEWS_SIGNALS = (
     "fashion moments", "style file", "retrospective", "how jin wears",
     "how to wear", "wears fred", "vintage selection", "roundup",
     "december collaborations", "collaborations to know", "gift guide",
+    "people moves", "this week's fashion retail", "this week’s fashion retail",
 )
 _ENTERTAINMENT_NOISE = _NON_NEWS_SIGNALS + (
     "apologizes", "apologises", "apology", "screenplay", "script page",
@@ -143,7 +144,7 @@ def _format_industry_news(item):
     text_lower = f"{title} {summary}".lower()
     if is_job_listing(title, summary):
         return None
-    if _is_non_news(text_lower) and not any(s in text_lower for s in _BUSINESS_SIGNALS):
+    if _is_non_news(text_lower):
         return None
     hardness = classify_news_hardness(text_lower)
     if any(s in text_lower for s in ("pop-up", "installation", "selfridges takeover", "exhibition", "content series")) \

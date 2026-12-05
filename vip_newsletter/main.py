@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""VIP Newsletter main orchestrator — v4.1.0 editorial rebuild."""
+"""VIP Newsletter main orchestrator."""
 import os
 from datetime import datetime
 
+from . import __version__
 from .config import (
     RSS_SOURCES, TMDB_API_KEY,
     fetch_feed, _clean_gn_title, _clean_gn_summary, escape_rss,
@@ -14,7 +15,7 @@ from .cache import (
 )
 from .dedup import is_near_duplicate
 from .fetchers import get_tmdb_films, get_tvmaze_premieres, get_music_from_rss, get_curated_events
-from .ranking import GeminiRanker, editorial_score, build_top_stories
+from .ranking import GeminiRanker, editorial_score, build_top_stories, remove_top_story_repeats
 from .classifiers import categorize_content, apply_limits, apply_industry_news_tier
 from .senders import EmailSender
 from .template import render_newsletter, generate_plain_text, save_newsletter
@@ -127,6 +128,7 @@ class NewsletterScraper:
             self.data[cat] = apply_limits(items, MAX_ITEMS[cat])
             print(f"   {cat}: {len(self.data[cat])} items")
         self.data["topStories"] = build_top_stories(self.data, 5)
+        remove_top_story_repeats(self.data)
 
     def fetch_events(self):
         print("\n📅 Fetching events...")
@@ -155,7 +157,7 @@ class NewsletterScraper:
         success = sender.send(html, text, subject)
         if success:
             save_newsletter(html, text)
-            sent_items = []
+            sent_items = list(self.data.get("topStories", []))
             for category in ("industryNews", "ambassadors", "partnerships", "castings",
                              "filmProjects", "tvProjects", "newMusic", "tvPremieres"):
                 sent_items.extend(self.data.get(category, []))
@@ -165,7 +167,7 @@ class NewsletterScraper:
 
     def run(self):
         print("=" * 60)
-        print("VIP & INDUSTRY NEWS v4.1.0")
+        print(f"VIP & INDUSTRY NEWS v{__version__}")
         print("=" * 60)
         self.fetch_feeds()
         self.build_cache()

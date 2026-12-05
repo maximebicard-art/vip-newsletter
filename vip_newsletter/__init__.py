@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-VIP & Industry News - AUTOMATED NEWSLETTER SYSTEM v4.1.2
+VIP & Industry News - AUTOMATED NEWSLETTER SYSTEM v4.1.3
 ======================================================
 Package refactored from monolithic v3.36.
 """
-__version__ = "4.1.2"
+__version__ = "4.1.3"
