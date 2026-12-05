@@ -64,7 +64,7 @@
 </head>
 <body style="margin: 0; padding: 0; background-color: #f5f5f5; font-family: Arial, Helvetica, sans-serif;">
     <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">{{ PREHEADER }}</div>
-    <div class="email-wrapper" style="max-width: 680px; margin: 0 auto; background-color: #ffffff;">
+    <div class="email-wrapper" style="max-width: 680px; margin: 0 auto; background-color: #ffffff; font-family: Arial, Helvetica, sans-serif;">
         <div class="header" style="background-color: #000000; color: #ffffff; padding: 40px 30px; text-align: center;">
             <h1 style="font-size: 28px; font-weight: bold; letter-spacing: 2px; text-transform: uppercase; margin: 0 0 8px 0;">VIP &amp; Industry News</h1>
             <div class="subtitle" style="font-size: 14px; font-weight: normal; letter-spacing: 3px; text-transform: uppercase; color: #cccccc; margin: 0;">{{ MONTH }} {{ YEAR }}</div>
@@ -74,20 +74,25 @@
             <p style="font-size: 15px; color: #444444; margin: 0; line-height: 1.6;">I hope you are all doing well. Here are the essential VIP and industry stories for this week.</p>
         </div>
         {% if topStories %}
-        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee; background-color: #fafafa;">
-            <div class="section-header" style="display: flex; align-items: center; margin-bottom: 20px;">
-                <h2 style="font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">To Note This Week</h2>
-                <div class="line" style="flex-grow: 1; height: 1px; background-color: #000000; margin-left: 15px;"></div>
-            </div>
-            <ol class="news-list" style="list-style: none; margin: 0; padding: 0; counter-reset: lead;">
+        <div class="section" style="padding: 30px; border-bottom: 1px solid #eeeeee; background-color: #fafafa; font-family: Arial, Helvetica, sans-serif;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+                <tr>
+                    <td style="padding: 0 15px 0 0; white-space: nowrap;"><h2 style="font-family: Arial, Helvetica, sans-serif; font-size: 18px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; color: #000000; margin: 0;">To Note This Week</h2></td>
+                    <td width="100%" style="width: 100%; border-top: 1px solid #000000; font-size: 0; line-height: 0;">&nbsp;</td>
+                </tr>
+            </table>
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width: 100%; border-collapse: collapse; font-family: Arial, Helvetica, sans-serif;">
                 {% for item in topStories %}
-                <li style="padding: 12px 0; border-bottom: 1px solid #e5e5e5; font-size: 15px; line-height: 1.5;">
-                    <span style="display: inline-block; font-size: 10px; color: #777777; text-transform: uppercase; letter-spacing: 1px; margin-bottom: 4px;">{{ loop.index }} · {{ item.category_label }}</span><br>
-                    {% if item.link %}<a href="{{ item.link }}" style="color: #000000; text-decoration: none;" rel="noopener noreferrer" target="_blank"><strong>{{ item.headline }}</strong></a>{% else %}<strong>{{ item.headline }}</strong>{% endif %}
-                    {% if item.summary %}<br><span style="color: #555555; font-size: 13px;">{{ item.summary|truncate(170, true) }}</span>{% endif %}
-                </li>
+                <tr>
+                    <td style="padding: {% if loop.first %}0{% else %}14px{% endif %} 0 14px 0; border-bottom: {% if loop.last %}none{% else %}1px solid #e5e5e5{% endif %}; font-family: Arial, Helvetica, sans-serif;">
+                        <div style="font-family: Arial, Helvetica, sans-serif; font-size: 10px; line-height: 1.4; color: #777777; text-transform: uppercase; letter-spacing: 1px;">{{ loop.index }} · {{ item.category_label }}{% if item.source %} · {{ item.source }}{% endif %}</div>
+                        <div style="padding-top: 5px; font-family: Arial, Helvetica, sans-serif; font-size: 16px; line-height: 1.4; font-weight: bold; color: #000000;">
+                            {% if item.link %}<a href="{{ item.link }}" style="font-family: Arial, Helvetica, sans-serif; color: #000000; text-decoration: none;" rel="noopener noreferrer" target="_blank">{{ item.headline }}</a>{% else %}{{ item.headline }}{% endif %}
+                        </div>
+                    </td>
+                </tr>
                 {% endfor %}
-            </ol>
+            </table>
         </div>
         {% endif %}
         {% if industryNews %}
