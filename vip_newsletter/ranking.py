@@ -89,6 +89,10 @@ _PERIPHERAL_INDUSTRY_SIGNALS = (
     "walmart", "flipkart", "sportsshoes.com", "sports shoes", "real estate",
     "defshop", "secret sales", "iconix", "pony", "arkose", "orixa",
 )
+_NON_LEAD_ANALYSIS_SIGNALS = (
+    "interview", "profile", "roundup", "signals", "booms", "inside ",
+    "recent surge", "what makes", "why ", "explained", "analysis",
+)
 _MATERIAL_INDUSTRY_SIGNALS = (
     "acquires", "acquisition", "majority stake", "takeover bid", "buys",
     "chief marketing", "chief communications", "chief brand", "chief creative",
@@ -103,6 +107,8 @@ def _is_material_industry_lead(item):
     """Only material, in-scope business news can open the newsletter."""
     text = _headline_text(item)
     if _has_any(text, _PERIPHERAL_INDUSTRY_SIGNALS) or _REGIONAL_CEO_SCOPE.search(text):
+        return False
+    if _has_any(text, _NON_LEAD_ANALYSIS_SIGNALS):
         return False
     return _is_ceo_appointment(text) or _has_any(text, _MATERIAL_INDUSTRY_SIGNALS)
 
@@ -157,6 +163,7 @@ def editorial_score(item, category):
         if _has_any(text, (
             "interview", "profile", "roundup", "collaboration", "capsule",
             "what makes a good", "why louis vuitton changed", "takes us to",
+            "signals", "booms", "inside ", "recent surge",
         )):
             score -= 30
     elif category == "ambassadors":
