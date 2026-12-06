@@ -145,7 +145,8 @@ class TestTemplateRendering(unittest.TestCase):
         }]})
         wrapper_tag = html.split('<table class="email-wrapper"', 1)[1].split('>', 1)[0]
         self.assertIn("font-family:Arial,Helvetica,sans-serif", wrapper_tag)
-        self.assertIn('bgcolor="#ffffff"', wrapper_tag)
+        self.assertNotIn('bgcolor="#ffffff"', wrapper_tag)
+        self.assertNotIn("background-color:#ffffff", wrapper_tag)
         self.assertIn("Industry · BoF", html)
         self.assertIn('width="36"', html)
         self.assertNotIn("1 · Industry · BoF", html)
@@ -163,7 +164,7 @@ class TestTemplateRendering(unittest.TestCase):
         self.assertNotIn("Read more", html)
         self.assertNotIn("source-tag", html)
 
-    def test_all_sections_use_the_same_brevo_safe_white_structure(self):
+    def test_all_sections_allow_the_email_client_dark_theme(self):
         html = self._render({
             "topStories": [{"headline": "LVMH Names CEO", "category_label": "Industry", "source": "WWD"}],
             "industryNews": [{"headline": "Kering Reports Earnings", "source": "BoF"}],
@@ -173,7 +174,12 @@ class TestTemplateRendering(unittest.TestCase):
             "tvPremieres": [{"title": "Nocturne", "date": "Fri, Dec 18", "platform": "Apple TV", "season": 1, "is_new_series": True}],
             "events": [{"name": "Oscars", "date": "Mar 14, 2027"}],
         })
-        self.assertGreaterEqual(html.count('bgcolor="#ffffff"'), 20)
+        self.assertIn('name="color-scheme" content="light dark"', html)
+        self.assertIn('name="supported-color-schemes" content="light dark"', html)
+        self.assertNotIn('content="light">', html)
+        for color in ("#ffffff", "#fafafa", "#f5f5f5"):
+            self.assertNotIn(f'bgcolor="{color}"', html)
+            self.assertNotIn(f"background-color:{color}", html)
         self.assertNotIn("display:flex", html.replace(" ", ""))
         self.assertNotIn("display:grid", html.replace(" ", ""))
         self.assertNotIn("Noisy RSS summary", html)
@@ -382,6 +388,38 @@ class TestEditorialRebuild(unittest.TestCase):
         tru = next(item for item in data["industryNews"] if "Tru Fragrance" in item["headline"])
         self.assertGreater(editorial_score(tru, "industryNews"), 40)
 
+    def test_fifth_real_email_excludes_analysis_and_repairs_routing(self):
+        from vip_newsletter.ranking import build_top_stories
+        items = [
+            self.raw("Louis Vuitton Names Damien Bertrand CEO", source="BoF"),
+            self.raw("Vinted targets €16bn valuation in new fundraising", source="Drapers"),
+            self.raw("Medical Aesthetics Booms: Galderma’s ZO Skin Health Acquisition Signals Strategic Surge in Science-Backed Skin Care", source="WWD Beauty"),
+            self.raw("“It Goes in Waves”: Sarah Mower and Nicole Phelps on the Recent Surge of Female Creative Director Appointments", source="Vogue"),
+            self.raw("These Are Amber Valletta’s Favorite Karl Lagerfeld Designs From the ’80s and ’90s", source="WWD"),
+            self.raw("GUESS Jeans and I.AM.GIA Team up for the Holidays With Barbara Palvin", "Barbara Palvin fronts the campaign for the collaboration.", source="Hypebae"),
+            self.raw("Dr. Martens and LABRUM's Debut Collaboration Is All About Craftsmanship", "The campaign stars a collective of creative talents.", source="Hypebae"),
+            self.raw("Matilda Goad’s Cult Matchbox Is Always The Perfect Gift", "A limited-edition collaboration for the holidays.", source="British Vogue"),
+            self.raw("Shannon Thornton & Kofi Siriboe To Lead Netflix’s Tabitha Brown Biopic ‘Feeding The Soul’ From DeVon Franklin, Tyler Perry", source="Deadline Casting"),
+            self.raw("Elisabeth Moss Set for Lead Role in Peacock Limited Series ‘The Break-In’", source="Variety TV"),
+        ]
+        data = self.categorize(items)
+        top_headlines = [item["headline"] for item in build_top_stories(data)]
+        self.assertNotIn(items[2]["title"], top_headlines)
+        self.assertNotIn(items[3]["title"], top_headlines)
+        self.assertIn(items[0]["title"], top_headlines)
+        self.assertIn(items[1]["title"], top_headlines)
+        ambassador_headlines = [item["headline"] for item in data["ambassadors"]]
+        partnership_headlines = [item["headline"] for item in data["partnerships"]]
+        self.assertNotIn(items[4]["title"], ambassador_headlines)
+        self.assertIn(escape_rss(items[5]["title"]), partnership_headlines)
+        self.assertIn(escape_rss(items[6]["title"]), partnership_headlines)
+        self.assertNotIn(escape_rss(items[7]["title"]), partnership_headlines)
+        casting_headlines = [item["headline"] for item in data["castings"]]
+        self.assertIn(escape_rss(items[8]["title"]), casting_headlines)
+        self.assertIn(escape_rss(items[9]["title"]), casting_headlines)
+        self.assertNotIn(escape_rss(items[8]["title"]), [item["headline"] for item in data["filmProjects"]])
+        self.assertNotIn(escape_rss(items[9]["title"]), [item["headline"] for item in data["tvProjects"]])
+
     def test_top_stories_are_not_repeated_in_detailed_sections(self):
         from vip_newsletter.ranking import remove_top_story_repeats
         lead = {"headline": "Louis Vuitton Names Damien Bertrand CEO", "link": "https://example.com/lv"}
@@ -418,6 +456,12 @@ class TestEditorialRebuild(unittest.TestCase):
         items += [{"headline": f"BoF Acquisition {i}", "source": "BoF"} for i in range(4)]
         selected = finalize_category(items, "industryNews", 6)
         self.assertLessEqual(sum(i["source"] == "WWD" for i in selected), 4)
+
+    def test_music_merchandise_is_not_a_new_release(self):
+        with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
+            from vip_newsletter.main import _is_music_product
+        self.assertTrue(_is_music_product({"title": "Gorillaz team up with We Are Rewind for special limited edition boombox"}))
+        self.assertFalse(_is_music_product({"title": "Damon Albarn Previews Soundtrack With Two New Songs"}))
 
     def test_manual_workflow_ignores_and_preserves_sent_history(self):
         with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
