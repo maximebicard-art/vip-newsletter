@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Gemini selection followed by deterministic editorial hierarchy."""
+import json
 import os
+import random
 import re
 import time
 from datetime import datetime
@@ -8,9 +10,16 @@ import requests
 
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
 _RETRIABLE_STATUS = {429, 500, 502, 503, 504}
+_TRANSIENT_STATUS = {500, 502, 503, 504}
 _MAX_ATTEMPTS = 4
 _BASE_BACKOFF_S = 5
 _MAX_BACKOFF_S = 45
+_GEMINI_BUDGET_S = 240
+_CIRCUIT_FAILURE_THRESHOLD = 2
+_DAILY_QUOTA_SIGNALS = (
+    "perday", "per_day", "per day", "daily", "requestsperday",
+    "generate_requests_per_day", "rpd",
+)
 _SOURCE_CAPS = {
     "industryNews": 4, "ambassadors": 3, "partnerships": 3,
     "castings": 4, "filmProjects": 3, "tvProjects": 3, "newMusic": 2,
@@ -341,23 +350,122 @@ def remove_top_story_repeats(data):
     return data
 
 
+def _response_error(resp):
+    try:
+        error = resp.json().get("error", {})
+        return error if isinstance(error, dict) else {}
+    except (ValueError, AttributeError):
+        return {}
+
+
+def _is_daily_quota(error):
+    text = json.dumps(error, ensure_ascii=False).lower()
+    return any(signal in text for signal in _DAILY_QUOTA_SIGNALS)
+
+
+def _server_retry_delay(resp, error):
+    """Honor Retry-After and google.rpc.RetryInfo when Google supplies either."""
+    delays = []
+    retry_after = resp.headers.get("Retry-After", "").strip()
+    try:
+        if retry_after:
+            delays.append(max(0.0, float(retry_after)))
+    except ValueError:
+        pass
+    for detail in error.get("details", []):
+        if not isinstance(detail, dict):
+            continue
+        delay = detail.get("retryDelay")
+        if isinstance(delay, str):
+            match = re.fullmatch(r"(\d+(?:\.\d+)?)s", delay.strip())
+            if match:
+                delays.append(float(match.group(1)))
+    return max(delays) if delays else None
+
+
+def _retry_delay(attempt, server_delay=None):
+    if server_delay is not None:
+        return server_delay
+    ceiling = min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
+    return random.uniform(ceiling * 0.5, ceiling)
+
+
+def _deterministic_with_log(items, category, max_items, reason):
+    print(f"      ↳ Fallback déterministe — {category}: {reason}")
+    return _deterministic_fallback(items, category, max_items)
+
+
 class GeminiRanker:
     def __init__(self, api_key=""):
         self.api_key = api_key or GEMINI_API_KEY
-        self.model = "gemini-3.8-flash"
+        self.model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        self.fallback_model = os.getenv("GEMINI_FALLBACK_MODEL", "").strip()
         self.base = "https://generativelanguage.googleapis.com/v1beta/models"
-        self._available = None
+        self._deadline = None
+        self._circuit_reason = ""
+        self._consecutive_transient_failures = 0
+
+    def _start_budget(self):
+        if self._deadline is None:
+            self._deadline = time.monotonic() + _GEMINI_BUDGET_S
+
+    def _remaining_budget(self):
+        if self._deadline is None:
+            return _GEMINI_BUDGET_S
+        return max(0.0, self._deadline - time.monotonic())
+
+    def _trip_circuit(self, reason):
+        if not self._circuit_reason:
+            self._circuit_reason = reason
+            print(f"      ⏹ Gemini désactivé pour le reste du run: {reason}")
+
+    def _can_request(self):
+        if not self.api_key or self._circuit_reason:
+            return False
+        if self._deadline is not None and self._remaining_budget() <= 0:
+            self._trip_circuit(f"budget global de {_GEMINI_BUDGET_S}s épuisé")
+            return False
+        return True
 
     def is_available(self):
-        if self._available is None:
-            self._available = bool(self.api_key)
-        return self._available
+        return self._can_request()
+
+    def _record_success(self):
+        self._consecutive_transient_failures = 0
+
+    def _record_transient_failure(self):
+        self._consecutive_transient_failures += 1
+        if self._consecutive_transient_failures >= _CIRCUIT_FAILURE_THRESHOLD:
+            self._trip_circuit(
+                f"{_CIRCUIT_FAILURE_THRESHOLD} rubriques consécutives en échec 503/timeout"
+            )
+
+    def _sleep(self, delay):
+        remaining = self._remaining_budget()
+        if delay >= remaining:
+            self._trip_circuit(f"budget global de {_GEMINI_BUDGET_S}s épuisé pendant une attente")
+            return False
+        time.sleep(delay)
+        if self._remaining_budget() <= 0:
+            self._trip_circuit(f"budget global de {_GEMINI_BUDGET_S}s épuisé")
+            return False
+        return True
 
     def rank(self, items, category, max_items=10):
         if not items:
             return []
+        if len(items) <= max_items:
+            print(
+                f"      ↳ Gemini ignoré — {category}: {len(items)} candidats "
+                f"pour {max_items} places; tri déterministe"
+            )
+            return finalize_category(items, category, max_items)
         if not self.is_available():
-            return finalize_category(_deterministic_fallback(items, category, max_items), category, max_items)
+            reason = self._circuit_reason or "clé API absente"
+            return finalize_category(
+                _deterministic_with_log(items, category, max_items, reason),
+                category, max_items,
+            )
         item_lines = []
         for i, item in enumerate(items):
             line = f"[{i}] {item.get('headline', item.get('title', ''))}"
@@ -391,6 +499,12 @@ class GeminiRanker:
 def _gemini_select(ranker, item_lines, category, max_items, priority, original_items):
     if not item_lines:
         return []
+    ranker._start_budget()
+    if not ranker._can_request():
+        return _deterministic_with_log(
+            original_items, category, max_items,
+            ranker._circuit_reason or "clé API absente",
+        )
     prompt = f"""You are curating VIP & Industry News for luxury marketing and communications leaders.
 Current date: {datetime.now().strftime('%Y-%m-%d')}. Category: {category}.
 Candidates are [index] headline | source | publication date | summary.
@@ -398,37 +512,99 @@ Candidates are [index] headline | source | publication date | summary.
 {priority}
 Select the TOP {max_items} most newsworthy items. Prefer current-week announcements and reject old or misclassified items.
 Return ONLY a comma-separated list of unique indices. Return fewer only when fewer items genuinely qualify."""
+    models = [ranker.model]
+    if ranker.fallback_model and ranker.fallback_model != ranker.model:
+        models.append(ranker.fallback_model)
     resp = None
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        try:
-            resp = requests.post(
-                f"{ranker.base}/{ranker.model}:generateContent?key={ranker.api_key}",
-                json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=60)
-        except requests.RequestException as e:
-            if attempt < _MAX_ATTEMPTS:
-                delay = min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
-                print(f"      ⚠️ Gemini request error for {category} (attempt {attempt}/{_MAX_ATTEMPTS}): {e} — retrying in {delay}s")
-                time.sleep(delay)
-                continue
-            print(f"      ⚠️ Gemini ranking error for {category}: {e}")
-            return _deterministic_fallback(original_items, category, max_items)
-        if resp.status_code == 200:
+    active_model = ranker.model
+    failure_reason = "aucune réponse exploitable"
+    saw_transient = False
+    stop_all = False
+
+    for model in models:
+        active_model = model
+        repeated_503 = 0
+        try_next_model = False
+        for attempt in range(1, _MAX_ATTEMPTS + 1):
+            if not ranker._can_request():
+                failure_reason = ranker._circuit_reason
+                stop_all = True
+                break
+            try:
+                timeout = max(1.0, min(60.0, ranker._remaining_budget()))
+                candidate = requests.post(
+                    f"{ranker.base}/{model}:generateContent?key={ranker.api_key}",
+                    json={"contents": [{"parts": [{"text": prompt}]}]}, timeout=timeout)
+            except requests.RequestException as e:
+                saw_transient = True
+                failure_reason = f"{type(e).__name__}: {e}"
+                if attempt < _MAX_ATTEMPTS:
+                    delay = _retry_delay(attempt)
+                    print(
+                        f"      ⚠️ Gemini {type(e).__name__} — {category}, {model} "
+                        f"({attempt}/{_MAX_ATTEMPTS}); nouvel essai dans {delay:.1f}s"
+                    )
+                    if ranker._sleep(delay):
+                        continue
+                    stop_all = True
+                break
+            if candidate.status_code == 200:
+                resp = candidate
+                ranker._record_success()
+                break
+
+            error = _response_error(candidate)
+            message = (error.get("message") or candidate.text[:200]).strip()
+            status = candidate.status_code
+            failure_reason = f"HTTP {status}: {message}"
+            if status == 429 and _is_daily_quota(error):
+                ranker._trip_circuit(f"quota quotidien épuisé — {category}")
+                print(f"      ⚠️ Gemini quota quotidien — {category}: {message}")
+                failure_reason = "quota quotidien épuisé"
+                stop_all = True
+                break
+            if status in _RETRIABLE_STATUS:
+                saw_transient = saw_transient or status in _TRANSIENT_STATUS
+                if status == 503:
+                    repeated_503 += 1
+                if model == ranker.model and ranker.fallback_model and repeated_503 >= 2:
+                    print(
+                        f"      ↳ Fallback modèle Gemini — {category}: "
+                        f"{ranker.fallback_model} après deux 503"
+                    )
+                    try_next_model = True
+                    break
+                if attempt < _MAX_ATTEMPTS:
+                    server_delay = _server_retry_delay(candidate, error)
+                    delay = _retry_delay(attempt, server_delay)
+                    delay_source = "délai Google" if server_delay is not None else "backoff avec jitter"
+                    print(
+                        f"      ⚠️ Gemini HTTP {status} — {category}, {model} "
+                        f"({attempt}/{_MAX_ATTEMPTS}); {delay_source}: {delay:.1f}s"
+                    )
+                    if ranker._sleep(delay):
+                        continue
+                    stop_all = True
+                break
+            print(f"      ⚠️ Gemini HTTP {status} non retentable — {category}: {message}")
+            stop_all = True
             break
-        if resp.status_code in _RETRIABLE_STATUS and attempt < _MAX_ATTEMPTS:
-            retry_after = resp.headers.get("Retry-After", "").strip()
-            delay = int(retry_after) if retry_after.isdigit() else min(_BASE_BACKOFF_S * (2 ** (attempt - 1)), _MAX_BACKOFF_S)
-            print(f"      ⚠️ Gemini API error {resp.status_code} for {category} (attempt {attempt}/{_MAX_ATTEMPTS}) — retrying in {delay}s")
-            time.sleep(delay)
-        else:
-            print(f"      ⚠️ Gemini API error {resp.status_code}: {resp.text[:200]}")
-            return _deterministic_fallback(original_items, category, max_items)
-    else:
-        return _deterministic_fallback(original_items, category, max_items)
+        if resp is not None or stop_all or not try_next_model:
+            break
+
+    if resp is None:
+        if saw_transient and not ranker._circuit_reason:
+            ranker._record_transient_failure()
+        elif not ranker._circuit_reason:
+            ranker._consecutive_transient_failures = 0
+        reason = ranker._circuit_reason or failure_reason
+        return _deterministic_with_log(original_items, category, max_items, reason)
     try:
         text = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [{}])[0].get("text", "")
     except (ValueError, IndexError, KeyError, AttributeError) as e:
-        print(f"      ⚠️ Gemini response parse error for {category}: {e}")
-        return _deterministic_fallback(original_items, category, max_items)
+        return _deterministic_with_log(
+            original_items, category, max_items, f"réponse illisible: {e}"
+        )
     indices = []
     for value in re.findall(r"\b\d+\b", text):
         index = int(value)
@@ -443,5 +619,9 @@ Return ONLY a comma-separated list of unique indices. Return fewer only when few
                 selected_ids.add(id(item))
             if len(selected) >= max_items:
                 break
-    print(f"      ✓ Gemini selected {len(indices)}; {len(selected)} retained for {category}")
+    outcome = "Gemini OK" if active_model == ranker.model else "Fallback modèle Gemini OK"
+    print(
+        f"      ✓ {outcome} — {category} ({active_model}): "
+        f"{len(indices)} sélectionnés; {len(selected)} retenus"
+    )
     return selected
