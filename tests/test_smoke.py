@@ -3,6 +3,7 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from datetime import datetime, timedelta
@@ -129,9 +130,11 @@ class TestTemplateRendering(unittest.TestCase):
         self.assertIn("Ayo Edebiri Joins Cast", html)
 
     def test_music_and_premieres_inside_wrapper(self):
-        html = self._render({"newMusic": [{"title": "New Album Announced", "source": "Pitchfork", "link": ""}], "tvPremieres": [{"title": "Nocturne", "date": "Fri, Oct 30", "platform": "Apple TV", "season": 1, "is_new_series": True}]})
+        html = self._render({"newMusic": [{"title": "New Album Announced", "source": "Pitchfork", "link": ""}], "tvPremieres": [{"title": "Nocturne", "date": "Fri, Oct 30", "platform": "Apple TV", "season": 1, "is_new_series": True}], "inTheaters": [{"title": "Nocturne Film", "release_date": "2026-12-18", "status": "Now Playing", "cast": []}]})
         self.assertIn("New Album Announced", html)
         self.assertIn("Nocturne", html)
+        self.assertIn("This product uses the", html)
+        self.assertIn("API but is not endorsed or certified by TMDB.", html)
         wrapper_end = html.index("end .email-wrapper")
         self.assertLess(html.index("New Music"), wrapper_end)
         self.assertLess(html.index("TV Premieres"), wrapper_end)
@@ -187,6 +190,140 @@ class TestTemplateRendering(unittest.TestCase):
     def test_no_empty_strong_tags(self):
         html = self._render({"castings": [{"headline": "Some Casting", "summary": "", "link": "", "source": ""}]})
         self.assertNotIn('<strong style="font-weight: bold; color: #000000;"></strong>', html)
+
+
+class TestGeminiResilience(unittest.TestCase):
+    items = [
+        {"headline": "Louis Vuitton Names Damien Bertrand CEO", "source": "BoF"},
+        {"headline": "Kering Reports Quarterly Results", "source": "WWD"},
+    ]
+
+    def response(self, status, indices="", error=None, headers=None):
+        resp = mock.Mock()
+        resp.status_code = status
+        resp.headers = headers or {}
+        resp.text = (error or {}).get("message", "") if error else ""
+        if status == 200:
+            resp.json.return_value = {
+                "candidates": [{"content": {"parts": [{"text": indices}]}}]
+            }
+        else:
+            resp.json.return_value = {"error": error or {"message": "request failed"}}
+        return resp
+
+    def test_small_candidate_pool_skips_gemini(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        with mock.patch("vip_newsletter.ranking.requests.post") as post:
+            result = ranker.rank(self.items[:1], "industryNews", 1)
+        self.assertEqual(len(result), 1)
+        post.assert_not_called()
+
+    def test_minute_quota_uses_retry_info_then_succeeds(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        quota = {
+            "message": "Rate limit exceeded",
+            "details": [{
+                "@type": "type.googleapis.com/google.rpc.RetryInfo",
+                "retryDelay": "7s",
+            }],
+        }
+        responses = [
+            self.response(429, error=quota, headers={"Retry-After": "3"}),
+            self.response(200, indices="1"),
+        ]
+        with mock.patch("vip_newsletter.ranking.requests.post", side_effect=responses) as post, \
+                mock.patch("vip_newsletter.ranking.time.sleep") as sleep:
+            result = ranker.rank(self.items, "industryNews", 1)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(post.call_count, 2)
+        sleep.assert_called_once_with(7.0)
+        self.assertEqual(ranker._circuit_reason, "")
+
+    def test_daily_quota_stops_all_later_categories(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        ranker.fallback_model = "fallback-flash"
+        quota = {
+            "message": "Quota exceeded",
+            "details": [{
+                "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+                "violations": [{
+                    "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                }],
+            }],
+        }
+        with mock.patch(
+            "vip_newsletter.ranking.requests.post",
+            return_value=self.response(429, error=quota),
+        ) as post, mock.patch("vip_newsletter.ranking.time.sleep") as sleep:
+            first = ranker.rank(self.items, "industryNews", 1)
+            second = ranker.rank(self.items, "partnerships", 1)
+        self.assertEqual(len(first), 1)
+        self.assertEqual(len(second), 1)
+        post.assert_called_once()
+        sleep.assert_not_called()
+        self.assertIn("quota quotidien", ranker._circuit_reason)
+
+    def test_two_exhausted_transient_categories_open_circuit(self):
+        import requests
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        with mock.patch(
+            "vip_newsletter.ranking.requests.post",
+            side_effect=requests.Timeout("timeout"),
+        ) as post, mock.patch("vip_newsletter.ranking.time.sleep"), \
+                mock.patch("vip_newsletter.ranking.random.uniform", side_effect=lambda low, high: low):
+            ranker.rank(self.items, "industryNews", 1)
+            self.assertEqual(ranker._circuit_reason, "")
+            ranker.rank(self.items, "tvProjects", 1)
+            self.assertIn("2 rubriques consécutives", ranker._circuit_reason)
+            calls_before_skip = post.call_count
+            ranker.rank(self.items, "castings", 1)
+        self.assertEqual(calls_before_skip, 8)
+        self.assertEqual(post.call_count, calls_before_skip)
+
+    def test_fallback_model_only_follows_repeated_503(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        ranker.fallback_model = "fallback-flash"
+        responses = [
+            self.response(503, error={"message": "high demand"}),
+            self.response(503, error={"message": "high demand"}),
+            self.response(200, indices="0"),
+        ]
+        with mock.patch("vip_newsletter.ranking.requests.post", side_effect=responses) as post, \
+                mock.patch("vip_newsletter.ranking.time.sleep"), \
+                mock.patch("vip_newsletter.ranking.random.uniform", return_value=2.0):
+            result = ranker.rank(self.items, "industryNews", 1)
+        self.assertEqual(len(result), 1)
+        self.assertEqual(post.call_count, 3)
+        self.assertIn("/fallback-flash:generateContent", post.call_args_list[2].args[0])
+        self.assertEqual(ranker._circuit_reason, "")
+
+    def test_transient_backoff_uses_jitter(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        responses = [
+            self.response(503, error={"message": "high demand"}),
+            self.response(200, indices="0"),
+        ]
+        with mock.patch("vip_newsletter.ranking.requests.post", side_effect=responses), \
+                mock.patch("vip_newsletter.ranking.time.sleep") as sleep, \
+                mock.patch("vip_newsletter.ranking.random.uniform", return_value=2.5):
+            ranker.rank(self.items, "industryNews", 1)
+        sleep.assert_called_once_with(2.5)
+
+    def test_global_budget_prevents_new_requests(self):
+        from vip_newsletter.ranking import GeminiRanker
+        ranker = GeminiRanker("test-key")
+        ranker._deadline = time.monotonic() - 1
+        with mock.patch("vip_newsletter.ranking.requests.post") as post:
+            result = ranker.rank(self.items, "industryNews", 1)
+        self.assertEqual(len(result), 1)
+        post.assert_not_called()
+        self.assertIn("budget global", ranker._circuit_reason)
 
 
 class TestEditorialRebuild(unittest.TestCase):
