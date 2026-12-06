@@ -1,16 +1,16 @@
 {% macro section_header(title) -%}
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff; margin-bottom:20px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;  margin-bottom:20px;">
     <tr>
-        <td width="75%" valign="middle" bgcolor="#ffffff" style="width:75%; padding:0 15px 0 0; background-color:#ffffff;">
+        <td width="75%" valign="middle" style="width:75%; padding:0 15px 0 0; ">
             <h2 style="font-family:Arial,Helvetica,sans-serif; font-size:18px; line-height:1.3; font-weight:bold; text-transform:uppercase; letter-spacing:1.5px; color:#000000; margin:0;">{{ title }}</h2>
         </td>
-        <td width="25%" valign="middle" bgcolor="#ffffff" style="width:25%; border-top:1px solid #000000; font-size:0; line-height:0; background-color:#ffffff;">&nbsp;</td>
+        <td width="25%" valign="middle" style="width:25%; border-top:1px solid #000000; font-size:0; line-height:0; ">&nbsp;</td>
     </tr>
 </table>
 {%- endmacro %}
 {% macro story_row(item, last=false, with_related=false) -%}
 <tr>
-    <td bgcolor="#ffffff" style="padding:14px 0; border-bottom:{% if last %}none{% else %}1px solid #e8e8e8{% endif %}; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
+    <td style="padding:14px 0; border-bottom:{% if last %}none{% else %}1px solid #e8e8e8{% endif %};  font-family:Arial,Helvetica,sans-serif;">
         <div style="font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.45; font-weight:bold; color:#000000;">
             {% if item.link %}<a href="{{ item.link }}" style="font-family:Arial,Helvetica,sans-serif; color:#000000; text-decoration:none;" rel="noopener noreferrer" target="_blank">{{ item.headline }}</a>{% else %}{{ item.headline }}{% endif %}
         </div>
@@ -26,16 +26,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="color-scheme" content="light">
-    <meta name="supported-color-schemes" content="light">
+    <meta name="color-scheme" content="light dark">
+    <meta name="supported-color-schemes" content="light dark">
     <title>VIP &amp; Industry News</title>
 </head>
-<body style="margin:0; padding:0; background-color:#f5f5f5; font-family:Arial,Helvetica,sans-serif;">
+<body style="margin:0; padding:0;  font-family:Arial,Helvetica,sans-serif;">
 <div style="display:none; max-height:0; overflow:hidden; mso-hide:all;">{{ PREHEADER }}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#f5f5f5" style="width:100%; border-collapse:collapse; background-color:#f5f5f5; font-family:Arial,Helvetica,sans-serif;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;  font-family:Arial,Helvetica,sans-serif;">
 <tr>
-<td align="center" bgcolor="#f5f5f5" style="padding:0; background-color:#f5f5f5;">
-<table class="email-wrapper" role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; max-width:680px; border-collapse:collapse; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
+<td align="center" style="padding:0; ">
+<table class="email-wrapper" role="presentation" width="680" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:680px; border-collapse:collapse;  font-family:Arial,Helvetica,sans-serif;">
     <tr>
         <td align="center" bgcolor="#000000" style="padding:40px 30px; background-color:#000000; color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
             <div style="font-family:Arial,Helvetica,sans-serif; font-size:28px; line-height:1.25; font-weight:bold; letter-spacing:2px; text-transform:uppercase; color:#ffffff;">VIP &amp; Industry News</div>
@@ -43,25 +43,25 @@
         </td>
     </tr>
     <tr>
-        <td bgcolor="#fafafa" style="padding:30px; background-color:#fafafa; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             <div style="font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.6; color:#444444;">Hi all,</div>
             <div style="padding-top:10px; font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.6; color:#444444;">I hope you are all doing well. Here are the essential VIP and industry stories for this week.</div>
         </td>
     </tr>
     {% if topStories %}
     <tr>
-        <td bgcolor="#fafafa" style="padding:30px; background-color:#fafafa; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fafafa" style="width:100%; border-collapse:collapse; background-color:#fafafa; margin-bottom:20px;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;  margin-bottom:20px;">
                 <tr>
-                    <td width="75%" valign="middle" bgcolor="#fafafa" style="width:75%; padding:0 15px 0 0; background-color:#fafafa;"><h2 style="font-family:Arial,Helvetica,sans-serif; font-size:18px; line-height:1.3; font-weight:bold; text-transform:uppercase; letter-spacing:1.5px; color:#000000; margin:0;">To Note This Week</h2></td>
-                    <td width="25%" valign="middle" bgcolor="#fafafa" style="width:25%; border-top:1px solid #000000; font-size:0; line-height:0; background-color:#fafafa;">&nbsp;</td>
+                    <td width="75%" valign="middle" style="width:75%; padding:0 15px 0 0; "><h2 style="font-family:Arial,Helvetica,sans-serif; font-size:18px; line-height:1.3; font-weight:bold; text-transform:uppercase; letter-spacing:1.5px; color:#000000; margin:0;">To Note This Week</h2></td>
+                    <td width="25%" valign="middle" style="width:25%; border-top:1px solid #000000; font-size:0; line-height:0; ">&nbsp;</td>
                 </tr>
             </table>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#fafafa" style="width:100%; border-collapse:collapse; background-color:#fafafa; font-family:Arial,Helvetica,sans-serif;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;  font-family:Arial,Helvetica,sans-serif;">
                 {% for item in topStories %}
                 <tr>
-                    <td width="36" valign="top" bgcolor="#fafafa" style="width:36px; padding:{% if loop.first %}2px{% else %}16px{% endif %} 12px 16px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e5e5e5{% endif %}; background-color:#fafafa; font-family:Arial,Helvetica,sans-serif; font-size:22px; line-height:1.2; font-weight:bold; color:#000000;">{{ loop.index }}</td>
-                    <td valign="top" bgcolor="#fafafa" style="padding:{% if loop.first %}0{% else %}14px{% endif %} 0 14px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e5e5e5{% endif %}; background-color:#fafafa; font-family:Arial,Helvetica,sans-serif;">
+                    <td width="36" valign="top" style="width:36px; padding:{% if loop.first %}2px{% else %}16px{% endif %} 12px 16px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e5e5e5{% endif %};  font-family:Arial,Helvetica,sans-serif; font-size:22px; line-height:1.2; font-weight:bold; color:#000000;">{{ loop.index }}</td>
+                    <td valign="top" style="padding:{% if loop.first %}0{% else %}14px{% endif %} 0 14px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e5e5e5{% endif %};  font-family:Arial,Helvetica,sans-serif;">
                         <div style="font-family:Arial,Helvetica,sans-serif; font-size:10px; line-height:1.4; color:#666666; text-transform:uppercase; letter-spacing:1px;">{{ item.category_label }}{% if item.source %} · {{ item.source }}{% endif %}</div>
                         <div style="padding-top:5px; font-family:Arial,Helvetica,sans-serif; font-size:17px; line-height:1.4; font-weight:bold; color:#000000;">{% if item.link %}<a href="{{ item.link }}" style="font-family:Arial,Helvetica,sans-serif; color:#000000; text-decoration:none;" rel="noopener noreferrer" target="_blank">{{ item.headline }}</a>{% else %}{{ item.headline }}{% endif %}</div>
                     </td>
@@ -73,9 +73,9 @@
     {% endif %}
     {% if industryNews %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Industry News") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for item in industryNews %}{{ story_row(item, loop.last) }}{% endfor %}
             </table>
         </td>
@@ -83,9 +83,9 @@
     {% endif %}
     {% if ambassadors %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Ambassador Announcements &amp; Campaign Stars") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for item in ambassadors %}{{ story_row(item, loop.last) }}{% endfor %}
             </table>
         </td>
@@ -93,9 +93,9 @@
     {% endif %}
     {% if partnerships %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Brand Partnerships") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for item in partnerships %}{{ story_row(item, loop.last) }}{% endfor %}
             </table>
         </td>
@@ -103,9 +103,9 @@
     {% endif %}
     {% if castings %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Key Castings") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for item in castings %}{{ story_row(item, loop.last, true) }}{% endfor %}
             </table>
         </td>
@@ -113,17 +113,17 @@
     {% endif %}
     {% if filmProjects or tvProjects %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Film &amp; TV Projects") }}
             {% if filmProjects %}
             <div style="margin-bottom:10px; padding-bottom:5px; border-bottom:2px solid #000000; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:1.4; font-weight:bold; text-transform:uppercase; letter-spacing:1.5px; color:#666666;">Films</div>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff; margin-bottom:20px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse;  margin-bottom:20px;">
                 {% for item in filmProjects %}{{ story_row(item, loop.last, true) }}{% endfor %}
             </table>
             {% endif %}
             {% if tvProjects %}
             <div style="margin-bottom:10px; padding-bottom:5px; border-bottom:2px solid #000000; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:1.4; font-weight:bold; text-transform:uppercase; letter-spacing:1.5px; color:#666666;">TV</div>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for item in tvProjects %}{{ story_row(item, loop.last, true) }}{% endfor %}
             </table>
             {% endif %}
@@ -132,11 +132,11 @@
     {% endif %}
     {% if inTheaters %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("In Theaters") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for film in inTheaters %}
-                <tr><td bgcolor="#ffffff" style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %}; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
+                <tr><td style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %};  font-family:Arial,Helvetica,sans-serif;">
                     <div style="font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.45; font-weight:bold; color:#000000;">{{ film.title }}</div>
                     <div style="padding-top:5px; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:1.5; color:#666666;">Release: {{ film.release_date }} | {{ film.status }}{% if film.cast %}<br>Cast: {{ film.cast|join(", ") }}{% endif %}</div>
                 </td></tr>
@@ -147,11 +147,11 @@
     {% endif %}
     {% if newMusic %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("New Music") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for track in newMusic %}
-                <tr><td bgcolor="#ffffff" style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %}; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
+                <tr><td style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %};  font-family:Arial,Helvetica,sans-serif;">
                     <div style="font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.45; font-weight:bold; color:#000000;">{% if track.link %}<a href="{{ track.link }}" style="color:#000000; text-decoration:none;" rel="noopener noreferrer" target="_blank">{{ track.title }}</a>{% else %}{{ track.title }}{% endif %}</div>
                     {% if track.source %}<div style="padding-top:5px; font-family:Arial,Helvetica,sans-serif; font-size:10px; line-height:1.4; color:#666666; text-transform:uppercase; letter-spacing:1px;">{{ track.source }}</div>{% endif %}
                 </td></tr>
@@ -162,11 +162,11 @@
     {% endif %}
     {% if tvPremieres %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("TV Premieres") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for show in tvPremieres %}
-                <tr><td bgcolor="#ffffff" style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %}; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif;">
+                <tr><td style="padding:12px 0; border-bottom:{% if loop.last %}none{% else %}1px solid #e8e8e8{% endif %};  font-family:Arial,Helvetica,sans-serif;">
                     <div style="font-family:Arial,Helvetica,sans-serif; font-size:15px; line-height:1.45; font-weight:bold; color:#000000;">{{ show.title }}{% if show.is_new_series %} <span style="font-size:10px; font-weight:bold; color:#8a6d3b; text-transform:uppercase; letter-spacing:0.5px;">· New Series</span>{% endif %}</div>
                     <div style="padding-top:5px; font-family:Arial,Helvetica,sans-serif; font-size:12px; line-height:1.5; color:#666666;">{{ show.platform }} | {{ show.date }}{% if show.season %} | Season {{ show.season }}{% else %} | Special{% endif %}</div>
                 </td></tr>
@@ -177,13 +177,13 @@
     {% endif %}
     {% if events %}
     <tr>
-        <td bgcolor="#ffffff" style="padding:30px; background-color:#ffffff; border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
+        <td style="padding:30px;  border-bottom:1px solid #eeeeee; font-family:Arial,Helvetica,sans-serif;">
             {{ section_header("Key Award Shows &amp; Events Ahead") }}
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:100%; border-collapse:collapse; background-color:#ffffff;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%; border-collapse:collapse; ">
                 {% for event in events %}
                 <tr>
-                    <td width="105" valign="top" bgcolor="#ffffff" style="width:105px; padding:8px 15px 8px 0; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif; font-size:13px; line-height:1.45; font-weight:bold; color:#000000; text-transform:uppercase;">{{ event.date }}</td>
-                    <td valign="top" bgcolor="#ffffff" style="padding:8px 0; background-color:#ffffff; font-family:Arial,Helvetica,sans-serif; font-size:14px; line-height:1.45; color:#333333;">{% if event.link %}<a href="{{ event.link }}" style="color:#333333; text-decoration:underline;" rel="noopener noreferrer" target="_blank">{{ event.name }}</a>{% else %}{{ event.name }}{% endif %}</td>
+                    <td width="105" valign="top" style="width:105px; padding:8px 15px 8px 0;  font-family:Arial,Helvetica,sans-serif; font-size:13px; line-height:1.45; font-weight:bold; color:#000000; text-transform:uppercase;">{{ event.date }}</td>
+                    <td valign="top" style="padding:8px 0;  font-family:Arial,Helvetica,sans-serif; font-size:14px; line-height:1.45; color:#333333;">{% if event.link %}<a href="{{ event.link }}" style="color:#333333; text-decoration:underline;" rel="noopener noreferrer" target="_blank">{{ event.name }}</a>{% else %}{{ event.name }}{% endif %}</td>
                 </tr>
                 {% endfor %}
             </table>
