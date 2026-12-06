@@ -26,6 +26,12 @@ def _is_manual_workflow_run():
     return os.getenv("GITHUB_EVENT_NAME", "") == "workflow_dispatch"
 
 
+def _is_music_product(item):
+    """Music-adjacent merchandise is not a new release."""
+    text = f"{item.get('title', '')} {item.get('summary', '')}".lower()
+    return any(signal in text for signal in ("boombox", "merch"))
+
+
 class NewsletterScraper:
     def __init__(self):
         self.gemini = GeminiRanker()
@@ -113,6 +119,8 @@ class NewsletterScraper:
         music = get_music_from_rss()
         kept_music = []
         for item in music:
+            if _is_music_product(item):
+                continue
             if not is_item_fresh(item) or story_key(item) in self.sent_keys:
                 continue
             if any(is_near_duplicate(item["title"], kept["title"]) for kept in kept_music):

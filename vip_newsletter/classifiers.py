@@ -28,6 +28,7 @@ _NON_NEWS_SIGNALS = (
     "people moves", "this week's fashion retail", "this week’s fashion retail",
     "fit check", "on the art of", "stylish host", "embraces an", "new style at",
     "masters layering", "best dressed", "red carpet", "style evolution",
+    "these are ", "favorite", "favourite", "perfect gift",
 )
 _ENTERTAINMENT_NOISE = _NON_NEWS_SIGNALS + (
     "apologizes", "apologises", "apology", "screenplay", "script page",
@@ -52,14 +53,15 @@ _AMBASSADOR_ACTIONS = (
 )
 _PARTNERSHIP_SIGNALS = (
     "collaborat", "capsule", "co-branded", "co-designed", "teams up",
-    "joins forces", "partners with", "partnership with", "links up",
+    "team up", "joins forces", "partners with", "partnership with", "links up",
     "limited-edition", "limited edition", " x ", " × ", " x", "× ",
 )
 _CASTING_SIGNALS = (
     "cast in", "joins cast", "joins the cast", "set to star", "to star in",
     "lands role", "to play", "cast as", "to portray", "toplines", "boards",
     "boarded", "joins ", "added to cast", "cast additions", "reprises role",
-    "returns for", "returning to", "to direct", "to produce",
+    "returns for", "returning to", "to direct", "to produce", "to lead",
+    "set for lead role", "lead role", "exits",
 )
 _PROJECT_SIGNALS = (
     "greenlit", "in development", "in production", "starts filming",
@@ -124,10 +126,12 @@ def _is_ambassador_announcement(text):
     return has_role and any(action in text for action in _AMBASSADOR_ACTIONS)
 
 
-def _route_lifestyle_category(text, target):
-    """Business news wins; then explicit appointments; then collaborations."""
+def _route_lifestyle_category(text, target, headline=""):
+    """Business news wins; a headline-level collaboration beats summary-only campaign wording."""
     if _has_any_signal(text, _BUSINESS_SIGNALS):
         return "industryNews"
+    if headline and _is_partnership(headline):
+        return "partnerships"
     if _is_ambassador_announcement(text):
         return "ambassadors"
     if _is_partnership(text):
@@ -275,7 +279,7 @@ def categorize_content(raw_items, now=None, sent_keys=None):
             if not any(src["source"] == source for src in RSS_SOURCES.get(feed_key, [])):
                 continue
             if original_cat in ("industryNews", "ambassadors", "partnerships"):
-                target_cat = _route_lifestyle_category(text_lower, original_cat)
+                target_cat = _route_lifestyle_category(text_lower, original_cat, title.lower())
             else:
                 target_cat = _route_entertainment_category(text_lower, original_cat, source)
             if not target_cat:
@@ -285,6 +289,12 @@ def categorize_content(raw_items, now=None, sent_keys=None):
                 stats["rejected"] += 1
                 continue
             if target_cat == "industryNews":
+                passes = True
+            elif target_cat == "partnerships" and _is_partnership(title.lower()):
+                # A direct collaboration headline must not be rejected because its
+                # RSS summary lacks one of the generic partnership keyword phrases.
+                passes = True
+            elif target_cat == "castings" and any(signal in title.lower() for signal in _CASTING_SIGNALS):
                 passes = True
             else:
                 passes = _passes_classifier(text_lower, CLASSIFIERS.get(target_cat, {}))
