@@ -192,6 +192,86 @@ class TestTemplateRendering(unittest.TestCase):
         self.assertNotIn('<strong style="font-weight: bold; color: #000000;"></strong>', html)
 
 
+class TestTMDBReleaseWindow(unittest.TestCase):
+    now = datetime(2026, 12, 7, 12, 0, 0)
+
+    def film(self, title, release_date, status="Now Playing", tmdb_id=1, popularity=100):
+        return {
+            "title": title, "release_date": release_date, "status": status,
+            "tmdb_id": tmdb_id, "popularity": popularity, "vote_count": 10, "cast": [],
+        }
+
+    def test_sixth_real_email_drops_old_now_playing_films(self):
+        with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
+            from vip_newsletter.fetchers import filter_tmdb_by_release_window
+        films = [
+            self.film("Spider-Man: Brand New Day", "2026-07-31", tmdb_id=1),
+            self.film("The Hunger Games: Sunrise on the Reaping", "2026-11-20", tmdb_id=2),
+            self.film("Scene", "2026-11-05", tmdb_id=3),
+            self.film("The Gallerist", "2026-12-04", tmdb_id=4),
+            self.film("Dune: Part Two", "2024-03-01", tmdb_id=5),
+        ]
+        kept = filter_tmdb_by_release_window(films, now=self.now)
+        self.assertEqual([film["title"] for film in kept], [
+            "The Hunger Games: Sunrise on the Reaping", "Scene", "The Gallerist",
+        ])
+
+    def test_release_window_boundaries_and_invalid_dates(self):
+        with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
+            from vip_newsletter.fetchers import filter_tmdb_by_release_window
+        films = [
+            self.film("45 days", "2026-10-23", tmdb_id=1),
+            self.film("46 days", "2026-10-22", tmdb_id=2),
+            self.film("120 days ahead", "2027-04-06", "Upcoming", tmdb_id=3),
+            self.film("121 days ahead", "2027-04-07", "Upcoming", tmdb_id=4),
+            self.film("Future now playing", "2026-12-08", tmdb_id=5),
+            self.film("Missing date", "", tmdb_id=6),
+            self.film("Invalid date", "not-a-date", tmdb_id=7),
+        ]
+        kept = filter_tmdb_by_release_window(films, now=self.now)
+        self.assertEqual([film["title"] for film in kept], ["45 days", "120 days ahead"])
+
+    def test_fetcher_filters_stale_films_before_cast_requests(self):
+        with mock.patch.dict(sys.modules, {"feedparser": mock.Mock()}):
+            from vip_newsletter.fetchers import get_tmdb_films
+        today = datetime.now().date()
+        recent = (today - timedelta(days=2)).strftime("%Y-%m-%d")
+        stale = (today - timedelta(days=400)).strftime("%Y-%m-%d")
+        upcoming = (today + timedelta(days=30)).strftime("%Y-%m-%d")
+
+        def response(results):
+            resp = mock.Mock()
+            resp.status_code = 200
+            resp.json.return_value = {"results": results}
+            return resp
+
+        def fake_get(url, **kwargs):
+            if url.endswith("/movie/now_playing"):
+                return response([
+                    {"id": 1, "title": "Old catalogue title", "release_date": stale, "popularity": 500},
+                    {"id": 2, "title": "Current theatrical title", "release_date": recent, "popularity": 100},
+                ])
+            if url.endswith("/movie/upcoming"):
+                return response([
+                    {"id": 3, "title": "Upcoming title", "release_date": upcoming, "popularity": 90},
+                ])
+            if "/credits" in url:
+                resp = mock.Mock()
+                resp.status_code = 200
+                resp.json.return_value = {"cast": [{"name": "Actor"}]}
+                return resp
+            raise AssertionError(url)
+
+        with mock.patch("vip_newsletter.fetchers.TMDB_API_KEY", "test-key"), \
+                mock.patch("vip_newsletter.fetchers.requests.get", side_effect=fake_get) as get:
+            films = get_tmdb_films()
+        self.assertEqual({film["title"] for film in films}, {"Current theatrical title", "Upcoming title"})
+        requested_urls = [call.args[0] for call in get.call_args_list]
+        self.assertFalse(any("/1/credits" in url for url in requested_urls))
+        self.assertTrue(any("/2/credits" in url for url in requested_urls))
+        self.assertTrue(any("/3/credits" in url for url in requested_urls))
+
+
 class TestGeminiResilience(unittest.TestCase):
     items = [
         {"headline": "Louis Vuitton Names Damien Bertrand CEO", "source": "BoF"},
@@ -556,6 +636,23 @@ class TestEditorialRebuild(unittest.TestCase):
         self.assertIn(escape_rss(items[9]["title"]), casting_headlines)
         self.assertNotIn(escape_rss(items[8]["title"]), [item["headline"] for item in data["filmProjects"]])
         self.assertNotIn(escape_rss(items[9]["title"]), [item["headline"] for item in data["tvProjects"]])
+
+    def test_sixth_real_email_excludes_generic_non_luxury_ambassadors(self):
+        items = [
+            self.raw("Dior names Sabrina Carpenter as global ambassador", source="FashionNetwork"),
+            self.raw("Dsquared2 Turns Family Drama Into a Fashion Affair", "The new Dsquared2 campaign stars a cast of talents.", source="Hypebae"),
+            self.raw("Rashmika takes Aeroplane beyond rice, becomes brand ambassador", source="GN Ambassadors"),
+            self.raw("American Tourister Appoints Ranveer Singh as Global Brand Ambassador", source="GN Ambassadors"),
+        ]
+        data = self.categorize(items)
+        self.assertEqual([item["headline"] for item in data["ambassadors"]], [
+            items[0]["title"], items[1]["title"],
+        ])
+
+    def test_google_news_ambassador_gate_keeps_recognized_brands(self):
+        item = self.raw("Dior Names Sabrina Carpenter Global Ambassador", source="GN Ambassadors")
+        data = self.categorize([item])
+        self.assertEqual([entry["headline"] for entry in data["ambassadors"]], [item["title"]])
 
     def test_top_stories_are_not_repeated_in_detailed_sections(self):
         from vip_newsletter.ranking import remove_top_story_repeats
