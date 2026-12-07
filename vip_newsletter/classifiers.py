@@ -191,6 +191,12 @@ def _extract_ambassador(item):
     text_lower = f"{title} {summary}".lower()
     if is_job_listing(title, summary) or not _is_ambassador_announcement(text_lower):
         return None
+    # Generic Google News searches surface ambassadors for food, luggage and
+    # other unrelated sectors. They need a recognized in-scope brand; editorial
+    # fashion/beauty sources can still introduce emerging labels not listed yet.
+    generic_aggregator = item.get("source", "").lower() in {"gn ambassadors", "gn campaigns"}
+    if generic_aggregator and partnership_prestige(text_lower) == 0:
+        return None
     confidence = "explicit" if looks_like_explicit_ambassador(text_lower) else "campaign"
     return {"headline": escape_rss(title), "summary": escape_rss(_clean_summary(summary, title, item.get("source", ""))),
             "link": item.get("link", ""), "source": item.get("source", ""),
