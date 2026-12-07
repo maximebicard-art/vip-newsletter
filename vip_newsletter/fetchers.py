@@ -77,6 +77,27 @@ _FASHION_WEEK_MONTH_WINDOWS = {
     "Copenhagen Fashion Week": {2, 8},
 }
 
+_NOW_PLAYING_MAX_AGE_DAYS = 45
+_UPCOMING_MAX_DAYS = 120
+
+
+def filter_tmdb_by_release_window(films, now=None):
+    """TMDB endpoints can contain re-releases and stale catalogue entries."""
+    current_date = (now or datetime.now()).date()
+    kept = []
+    for film in films:
+        try:
+            release_date = datetime.strptime(film.get("release_date", ""), "%Y-%m-%d").date()
+        except (TypeError, ValueError):
+            continue
+        age_days = (current_date - release_date).days
+        status = film.get("status")
+        if status == "Now Playing" and 0 <= age_days <= _NOW_PLAYING_MAX_AGE_DAYS:
+            kept.append(film)
+        elif status == "Upcoming" and -_UPCOMING_MAX_DAYS <= age_days <= 0:
+            kept.append(film)
+    return kept
+
 
 def get_tmdb_films():
     if not TMDB_API_KEY:
@@ -117,7 +138,10 @@ def get_tmdb_films():
     if not films:
         return []
 
-    sorted_films = sorted(films.values(), key=lambda x: x["popularity"], reverse=True)
+    fetched_films = list(films.values())
+    fresh_films = filter_tmdb_by_release_window(fetched_films)
+    excluded = len(fetched_films) - len(fresh_films)
+    sorted_films = sorted(fresh_films, key=lambda x: x["popularity"], reverse=True)
     for film in sorted_films[:12]:
         try:
             resp = requests.get(
@@ -131,7 +155,7 @@ def get_tmdb_films():
         except Exception:
             pass
 
-    print(f"   🎬 TMDB: fetched {len(sorted_films)} films")
+    print(f"   🎬 TMDB: fetched {len(sorted_films)} films ({excluded} outside release window)")
     return sorted_films
 
 
@@ -265,8 +289,7 @@ class EventsFetcher:
         ("the grammy awards",        "Grammy Awards"),
         ("emmy awards",              "Emmy Awards"),
         ("golden globe awards",      "Golden Globe Awards"),
-        ("bafta film awards",        "BAFTA Film Awards"),
-        ("academy awards",           "Academy Awards (Oscars)"),
+        ("academy awards (oscars)",  "Academy Awards (Oscars)"),
         ("mtv video music awards",   "MTV VMAs"),
         ("american music awards",    "American Music Awards"),
         ("cfda fashion awards",      "CFDA Fashion Awards"),
